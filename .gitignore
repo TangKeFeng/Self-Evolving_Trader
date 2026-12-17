@@ -10,7 +10,6 @@ venv/
 data/market_snapshots.sqlite3*
 episodes/*.json
 episodes.csv
-knowledge/cards/*.jsonl
 knowledge/cards/*.jsonl.tmp
 *.log
 
@@ -24,7 +23,6 @@ viz/ep_*.json
 # ʵ�����в���
 episodes_live/
 knowledge/cards_live/
-knowledge/cards/compressed_out/
 viz/index.json
 
 # 用户在设置页填的模型 base/model/key（含密钥，绝不提交）
@@ -36,6 +34,8 @@ web/.multi_settings.json
 web/.heat_m*_cache.jsonl
 web/.heat_cache.jsonl
 web/.heat_spot_cache.jsonl
+web/.pa_bridge_state.json
+web/.pa_bridge.jsonl
 web/*.tmp
 
 # 本地启动脚本（含本机路径，不开源）；公开的通用启动器除外
