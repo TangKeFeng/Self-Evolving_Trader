@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 # 同时监控多个市场：仅在这里改为 True 后重启服务。每路都可能产生模型费用。
-MULTI_MARKET_ENABLED = False
+MULTI_MARKET_ENABLED = True
 
 # 数据路径
 M15_PATH = Path(r"D:\MT5_K线数据\XAUUSD_M15.parquet")

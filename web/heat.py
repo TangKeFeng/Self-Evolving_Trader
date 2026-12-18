@@ -29,7 +29,8 @@ CACHE_FILE = Path(__file__).resolve().parent / ".heat_cache.jsonl"   # 挂单分
 
 DEPTH_SEC = 10            # 取挂单快照的间隔（秒）
 KLINE_SEC = 30            # 刷新 1 分钟 K 线的间隔（秒）
-HEAT_KEEP_H = 48          # 热力图保留多少小时
+# 热力图保留多少小时（仅影响网页挂单热力图历史窗口；AI 只用近40分钟挂单墙+72h K线量分布）
+HEAT_KEEP_H = int(os.environ.get("HEAT_KEEP_H", "48") or 48)
 WALL_WINDOW_SEC = 300     # 给 AI 的挂单墙：取最近几秒的平均
 
 

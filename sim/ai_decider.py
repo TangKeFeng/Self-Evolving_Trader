@@ -29,6 +29,7 @@ class AIDecider:
         self.extra_context = None       # 兼容原有文字回调
         self.market_provider = None
         self.market_context = {}
+        self.flow_enabled = None        # 可选 callable()->bool，控制 K 线表是否附带 净量/cvd
         self.stream_sink = None         # 兼容旧接口：callable(piece,kind)
         self.stream_open = None         # 实盘：callable(phase)，一根K线决策开始时开一段
         self.stream_factory = None      # 实盘：callable(phase, try_idx)->sink，写入当前段
@@ -65,9 +66,28 @@ class AIDecider:
             self.stream_end()
 
     def _acc(self, usage):
-        self.usage["prompt"] += usage.get("prompt_tokens", 0)
-        self.usage["completion"] += usage.get("completion_tokens", 0)
+        usage = usage or {}
+        try:
+            prompt_tokens = int(usage.get("prompt_tokens", 0) or 0)
+            completion_tokens = int(usage.get("completion_tokens", 0) or 0)
+        except (TypeError, ValueError):
+            prompt_tokens = completion_tokens = 0
+        self.usage["prompt"] += prompt_tokens
+        self.usage["completion"] += completion_tokens
         self.usage["calls"] += 1
+        try:
+            from . import token_stats
+
+            hit = usage.get("prompt_cache_hit_tokens")
+            miss = usage.get("prompt_cache_miss_tokens")
+            token_stats.record_call(
+                prompt_tokens,
+                completion_tokens,
+                cache_hit=int(hit) if hit is not None else 0,
+                cache_miss=int(miss) if miss is not None else None,
+            )
+        except Exception:  # noqa: BLE001
+            _LOG.debug("token_stats.record_call failed", exc_info=True)
 
     def _observe(self, frame):
         from .data import replay_market
@@ -93,13 +113,25 @@ class AIDecider:
         except Exception:
             return ""
 
+    def _include_flow(self) -> bool:
+        fn = getattr(self, "flow_enabled", None)
+        if fn is None:
+            return True
+        try:
+            return bool(fn())
+        except Exception:
+            return True
+
     def plan(self, warmup: pd.DataFrame) -> ZonePlan:
         self._observe(warmup)
         atr = float(warmup["atr"].iloc[-1])
         min_width = C.MIN_TP1_ATR * atr          # 区间上下价距离至少这么宽（点数）
         # 程序先算好"至少间隔多少点"，直接写进提示词，AI 不用自己估 ATR。
-        system, user = P.build_plan_prompt(warmup, min_gap=min_width, atr=atr,
-                                           extra=self._extra("plan"))       # 辅助数据放在最新K线之前
+        inc_flow = self._include_flow()
+        plan_kw = {"min_gap": min_width, "atr": atr, "extra": self._extra("plan")}
+        if "include_flow" in inspect.signature(P.build_plan_prompt).parameters:
+            plan_kw["include_flow"] = inc_flow
+        system, user = P.build_plan_prompt(warmup, **plan_kw)       # 辅助数据放在最新K线之前
 
         self._begin_turn("plan", system, user)
         d, raw = self._ask_json(system, user, self.mtp, "plan")
@@ -177,9 +209,11 @@ class AIDecider:
             atr = 0.0
         min_tp1_pts = C.MIN_TP1_ATR * atr        # 程序先算好 TP1 至少离入场多少点
         # 把"至少多少点"直接写进提示词，AI 不用自己估 ATR。
-        system, user = P.build_decide_prompt(ctx, state_text, cycle, cards_text,
-                                             min_tp1_pts=min_tp1_pts, atr=atr,
-                                             extra=self._extra(mode))
+        inc_flow = self._include_flow()
+        dec_kw = {"min_tp1_pts": min_tp1_pts, "atr": atr, "extra": self._extra(mode)}
+        if "include_flow" in inspect.signature(P.build_decide_prompt).parameters:
+            dec_kw["include_flow"] = inc_flow
+        system, user = P.build_decide_prompt(ctx, state_text, cycle, cards_text, **dec_kw)
         if self.market_context:
             user = '在决策JSON中增加 flow_effect 字符串，简述市场证据如何影响本次动作；没有影响写 none。\n' + user
         self._begin_turn(phase, system, user, cards_text)

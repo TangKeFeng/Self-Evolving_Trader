@@ -1,8 +1,8 @@
 """实盘引擎：币安实时 K 线 → 和回测同一个 EpisodeRunner 逐根推进 → 模拟成交。
 
-- 只把已收盘的 M15/H1 交给 AI（正在走的那根只给页面画图）。
+- 只把已收盘的 M15/H1 交给 AI（正在走的那根只给页面画图与盘中实时结算）。
 - AI 只在每根 M15 收盘时调用一次。
-- 不真下单：挂单/成交/止盈止损都按收盘 K 线模拟，规则与回测完全一致。
+- 不真下单：挂单触价成交、止盈（含 TP1 半仓与 TP2 全平）、止损及反向平仓在盘中实时结算，不等 K 线收盘。
 - 读回测攒下的经验卡给 AI 参考；实盘结果写进单独的 cards_live / episodes_live。
 """
 from __future__ import annotations
@@ -278,6 +278,7 @@ class LiveEngine:
         self.switch_req: dict | None = None     # 待处理的切换请求
         self._decision_requested = False
         self._order_window = None
+        self._intrabar_fill = None
         self._last_action_time = None
         self._checkpoint_path = LIVE_EP_DIR / '.active.json.gz' if settings_path == SETTINGS_FILE else (
             settings_path.with_suffix('.active.json.gz') if settings_path else None)
@@ -287,6 +288,7 @@ class LiveEngine:
         self._restored_id = None
         self._save_failed = False
         self._poll_wakeup = threading.Event()
+        self._worker_wakeup = threading.Event()
         LIVE_EP_DIR.mkdir(parents=True, exist_ok=True)
         LIVE_CARDS_DIR.mkdir(parents=True, exist_ok=True)
         self._load_history()
@@ -326,6 +328,7 @@ class LiveEngine:
         """删除一路不作废其模拟局；已落盘的检查点、历史和经验卡都保留。"""
         self._stop_event.set()
         self._poll_wakeup.set()
+        self._worker_wakeup.set()
         with self.stream_cond:
             self.started = False
             self.stream_cond.notify_all()
@@ -539,13 +542,22 @@ class LiveEngine:
         cutoff = now if close <= now / 1000 < close + period else close * 1000
         data = context.at_close(self.source, self.symbol, self.interval, cutoff, period,
                                 flow=self.orderflow_on, heat=self.heat_ai_on)
-        if self.orderflow_on and not data.get('flow', {}).get('available'):
-            flow = tradeflow.features(frame, self.interval)
-            if flow.get('available'):
-                if not data:
-                    data = dict(source=self.source, symbol=self.symbol, interval=self.interval,
-                                available_ms=close * 1000, age_s=(cutoff - close * 1000) // 1000)
-                data['flow'] = flow
+        if self.orderflow_on:
+            tf_flow = tradeflow.features(frame, self.interval)
+            if tf_flow.get('available'):
+                cur_flow = data.get('flow') or {}
+                if not cur_flow.get('available'):
+                    if not data:
+                        data = dict(source=self.source, symbol=self.symbol, interval=self.interval,
+                                    available_ms=close * 1000, age_s=(cutoff - close * 1000) // 1000)
+                    data['flow'] = tf_flow
+                elif cur_flow.get('interval') != self.interval:
+                    merged = dict(cur_flow)
+                    merged['text'] = '\n'.join(filter(None, [cur_flow.get('text', ''),
+                                                             f"当前周期{self.interval}：{tf_flow['text']}"]))
+                    if tf_flow.get('divergence') is not None:
+                        merged['divergence'] = tf_flow['divergence']
+                    data['flow'] = merged
         return data
 
     def stream_events(self):
@@ -616,11 +628,16 @@ class LiveEngine:
             self.m15, self.forming, self.price = updated, fm, price
             if getattr(self, '_order_window', None) is not None and fm:
                 self._observe_after_order(fm)
+            if getattr(self, '_intrabar_fill', None) is not None and fm:
+                self._observe_window(self._intrabar_fill, fm)
             if refresh_high:
                 self.h1, self.forming_h1 = h, fh
             self.queue.extend(range(len(previous), len(updated)))
             self.error = ""
             self.connectivity_failed = False
+        wakeup = getattr(self, '_worker_wakeup', None)
+        if wakeup is not None:
+            wakeup.set()
         if len(fresh):
             self._check_labels()
         return h1_tick - 1
@@ -657,12 +674,19 @@ class LiveEngine:
                     if self._stop_event.is_set():
                         return
                     self._activate_context()
+                    wakeup = getattr(self, '_worker_wakeup', None)
+                    if wakeup is not None:
+                        wakeup.clear()
                     with self._market_lock:
                         delay = self._worker_step()
                 finally:
                     self._context_lock.release()
-                if delay:
-                    self._stop_event.wait(delay)
+                if delay and not self._stop_event.is_set():
+                    wakeup = getattr(self, '_worker_wakeup', None)
+                    if wakeup is not None:
+                        wakeup.wait(delay)
+                    else:
+                        self._stop_event.wait(delay)
             except Exception as e:
                 self._set_busy(False)
                 if self._stop_event.is_set():
@@ -691,6 +715,8 @@ class LiveEngine:
             j = self.queue[0] if self.queue else None
             df = self.m15
         if j is None:
+            if self._check_live_execution(df):
+                return 0
             if not self._decision_requested:
                 return 0.5
             self._decision_requested = False
@@ -703,12 +729,21 @@ class LiveEngine:
                              if self.runner.state.position is not None else None)
         previous_done = self.runner.done
         previous_half_closed = bool(previous_position and previous_position.half_closed)
+        bar_t = int(df['time'].iloc[j])
         with self.lock:
-            execution_bar = self._observe_after_order(df.iloc[j]) if self._order_window else None
+            intrabar_fill = getattr(self, '_intrabar_fill', None)
+            already_filled = intrabar_fill is not None and intrabar_fill['time'] == bar_t
+            if already_filled:
+                execution_bar = self._observe_window(intrabar_fill, df.iloc[j])
+            else:
+                execution_bar = self._observe_after_order(df.iloc[j]) if self._order_window else None
         passive = j <= getattr(self, '_offline_end', -1)
-        self.runner.feed(df, j, execution_bar=execution_bar, passive=passive)
+        self.runner.feed(df, j, execution_bar=execution_bar, passive=passive,
+                         already_filled=already_filled)
         with self.lock:
             self._order_window = None
+            if getattr(self, '_intrabar_fill', None) is not None and self._intrabar_fill['time'] <= bar_t:
+                self._intrabar_fill = None
             ep = self.runner.ep
             if ep and ep.steps and ep.steps[-1].get('bar_index') == j and 'decision' in ep.steps[-1]:
                 self._last_action_time = int(df['time'].iloc[j])
@@ -798,6 +833,13 @@ class LiveEngine:
 
     def _notify_step_events(self, previous_order, previous_position,
                             previous_done: bool, previous_half_closed: bool, bar_close: float):
+        try:
+            from . import pa_bridge
+            pa_bridge.handle_step_events(
+                self, previous_order, previous_position, previous_done, previous_half_closed
+            )
+        except Exception:
+            _LOG.exception('pa_bridge step hook failed')
         # 按单根 K 线真实发生顺序推送：成交 → 半仓/平仓 → 修改止盈止损 → 新挂单/更新挂单
         msgs = [
             m for m in (
@@ -867,9 +909,74 @@ class LiveEngine:
         finally:
             self._set_busy(False)
 
-    def _observe_after_order(self, bar):
-        """仅采纳挂单后轮询到的价格及突破原极值的新高低；无法确认的触价不算。"""
-        window = self._order_window
+    def _check_live_execution(self, df) -> bool:
+        """盘中实时检测挂单成交与止盈止损结算（不等当前未收盘 K 线结束）。"""
+        with self.lock:
+            r = self.runner
+            fm = dict(self.forming) if getattr(self, 'forming', None) else None
+            if (r is None or r.done or not r.active or r.skip_left or r.ep is None
+                    or fm is None or self.queue):
+                return False
+            last_closed_t = int(df['time'].iloc[-1])
+            fm_t = int(fm['time'])
+            if fm_t <= last_closed_t:
+                return False
+            st = r.state
+            if st.position is None and st.pending is None:
+                return False
+            previous_order = dataclasses.replace(st.pending) if st.pending is not None else None
+            previous_position = dataclasses.replace(st.position) if st.position is not None else None
+            previous_done = r.done
+            previous_half_closed = bool(previous_position and previous_position.half_closed)
+            last_idx = len(df) - 1
+            changed = False
+            if st.position is None and st.pending is not None:
+                ow = getattr(self, '_order_window', None)
+                if ow is not None and ow['time'] == fm_t:
+                    fill_bar = dict(ow['bar']) if ow.get('bar') is not None else None
+                else:
+                    fill_bar = fm
+                if fill_bar is None:
+                    return False
+                changed = r.fill_live_pending(last_idx, fill_bar)
+                if not changed:
+                    return False
+                self._order_window = None
+                if r.done:
+                    self._intrabar_fill = None
+                else:
+                    self._intrabar_fill = {'time': fm_t, 'baseline': dict(fm), 'bar': None}
+                self._save_active()
+            elif st.position is not None:
+                ifill = getattr(self, '_intrabar_fill', None)
+                if ifill is not None and ifill['time'] == fm_t:
+                    exit_bar = self._observe_window(ifill, fm)
+                    if exit_bar is None:
+                        return False
+                else:
+                    exit_bar = fm
+                ow = getattr(self, '_order_window', None)
+                allow_exit_order = not (ow is not None and ow['time'] == fm_t and ow.get('bar') is None)
+                changed = r.check_live_exit(last_idx, exit_bar, allow_exit_order=allow_exit_order)
+                if not changed:
+                    return False
+                if r.done:
+                    self._intrabar_fill = None
+                    self._order_window = None
+                self._save_active()
+        if changed:
+            self._notify_step_events(
+                previous_order=previous_order,
+                previous_position=previous_position,
+                previous_done=previous_done,
+                previous_half_closed=previous_half_closed,
+                bar_close=float(fm['close']),
+            )
+        return changed
+
+    @staticmethod
+    def _observe_window(window, bar):
+        """仅采纳基准时刻后轮询到的价格及突破原极值的新高低；无法确认的触价不算。"""
         if window is None or int(bar['time']) != window['time']:
             return None
         base, seen = window['baseline'], window['bar']
@@ -882,6 +989,10 @@ class LiveEngine:
         seen['high'] = max(seen['high'], high, px)
         seen['low'] = min(seen['low'], low, px)
         return dict(seen)
+
+    def _observe_after_order(self, bar):
+        """仅采纳挂单后轮询到的价格及突破原极值的新高低；无法确认的触价不算。"""
+        return self._observe_window(self._order_window, bar)
 
     def _task_name(self) -> str:
         ph = self.runner.phase if self.runner else "planning"
@@ -931,6 +1042,7 @@ class LiveEngine:
     def _prepare_ai(self, df, last_idx: int):
         """建好 AIDecider + runner（开局 plan 之前）。调用方已持锁或在单线程里。"""
         self._order_window = None
+        self._intrabar_fill = None
         provider = CARDS.make_provider()
         def scoped_cards(cycle, around_time=None, market_context=None):
             # 关闭订单流或外部行情缺失时也要按本路过滤带市场标签的卡片。
@@ -944,6 +1056,7 @@ class LiveEngine:
         self.ai.stream_factory = self._make_sink     # 每次调用模型写入当前段，重试并进来
         self.ai.stream_end = self._flush_stream
         self.ai.market_provider = self._market_context
+        self.ai.flow_enabled = lambda: bool(self.orderflow_on)
         # 本地历史报价属于固定品种和周期，不能用于实时行情的同根先后判定。
         self.runner = EpisodeRunner(self.ai, self._next_id(), use_ticks=False)
 
@@ -1141,6 +1254,7 @@ class LiveEngine:
                 self._decision_requested = req["analyze_now"]
                 self._last_action_time = None
                 self._order_window = None
+                self._intrabar_fill = None
                 self._abandon(f"切换到 {req['source']} {req['symbol']} {req['interval']}")
                 old_heat = self.heat
                 self.source, self.symbol, self.interval = req["source"], req["symbol"], req["interval"]
@@ -1167,12 +1281,18 @@ class LiveEngine:
         ep = r.ep
         if ep is None:
             return
+        try:
+            from . import pa_bridge
+            pa_bridge.handle_finalize(self, r)
+        except Exception:
+            _LOG.exception('pa_bridge finalize hook failed')
         with self.lock:
             df = self.m15
         d = dataclasses.asdict(ep)
         d["symbol"] = self.symbol
         d["meta"] = {"model": "ai", "calls": self.ai.usage["calls"] if self.ai else 0,
                      "prompt_tokens": self.ai.usage["prompt"] if self.ai else 0,
+                     "completion_tokens": self.ai.usage["completion"] if self.ai else 0,
                      "source": f"{self.source}_live", "symbol": self.symbol, "interval": self.interval}
         try:
             d["meta"]["chart"] = _chart_data(df, ep)
@@ -1372,14 +1492,29 @@ class LiveEngine:
                 return {"booting": True}
             m = self.m15.tail(400)
             h = self.h1.tail(200)
-            pack = lambda df: [{"time": int(t), "open": o, "high": hi, "low": lo, "close": c,
-                                "ema20": None if pd.isna(e) else round(float(e), 3),
-                                "vol": 0.0 if pd.isna(v) else float(v)}
-                               for t, o, hi, lo, c, e, v in zip(df["time"], df["open"], df["high"],
-                                                                df["low"], df["close"], df["ema20"],
-                                                                df["tick_volume"])]
+            def _delta_of(vol, buy):
+                if pd.isna(vol) or pd.isna(buy):
+                    return None
+                v, b = float(vol), float(buy)
+                if not (v >= 0 and b >= 0 and b <= v):
+                    return None
+                return round(2.0 * b - v, 6)
+
+            def pack(df):
+                buys = df["taker_buy_volume"] if "taker_buy_volume" in df.columns else [None] * len(df)
+                return [{"time": int(t), "open": o, "high": hi, "low": lo, "close": c,
+                         "ema20": None if pd.isna(e) else round(float(e), 3),
+                         "vol": 0.0 if pd.isna(v) else float(v),
+                         "delta": _delta_of(v, b)}
+                        for t, o, hi, lo, c, e, v, b in zip(df["time"], df["open"], df["high"],
+                                                            df["low"], df["close"], df["ema20"],
+                                                            df["tick_volume"], buys)]
+
+            forming = dict(self.forming) if self.forming else None
+            if forming is not None and "delta" not in forming:
+                forming["delta"] = _delta_of(forming.get("tick_volume"), forming.get("taker_buy_volume"))
             return {"market": [self.source, self.symbol, self.interval], "m15": pack(m), "h1": pack(h),
-                    "forming": self.forming, "forming_h1": self.forming_h1}
+                    "forming": forming, "forming_h1": self.forming_h1}
 
     def heat_payload(self, since: int = 0) -> dict:
         """页面画挂单热力图和成交量分布用。只给图上能看到的那段时间。"""
@@ -1420,6 +1555,7 @@ def _compact(s: dict, eid: str) -> dict:
     return {"kind": "decision", "action": d.get("action"), "side": d.get("side"),
             "manual": ex.get('manual', False), "applied": ex.get('applied'),
             "reverse_exit": bool(ex.get("reverse_exit")), "offline": ex.get('offline', False),
+            "intrabar": bool(ex.get("intrabar")), "settled_at": ex.get("settled_at"),
             "entry": d.get("entry"), "sl": d.get("sl"), "tp1": d.get("tp1"), "tp2": d.get("tp2"),
             "cycle": d.get("cycle"), "reason": d.get("reason", ""), "t": s.get("t"), "ep": eid,
             "filled_at": ex.get("filled_at"), "exit": ex.get("exit"), "outcome": ex.get("outcome")}

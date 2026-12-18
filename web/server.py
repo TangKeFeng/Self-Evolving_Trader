@@ -22,6 +22,8 @@ from web.card_browser import browse_cards
 from web.live import LiveEngine, saved_market
 
 STATIC = Path(__file__).resolve().parent / "static"
+BINANCE_GUIDE = STATIC / "binance-guide"
+CLOUD_GUIDE = STATIC / "cloud-guide"
 VIZ = ROOT / "viz"
 PORT = 8777
 RUN_ID = uuid4().hex
@@ -39,7 +41,17 @@ else:
 @app.on_event("startup")
 def _start():
     import threading
-    threading.Thread(target=(manager or engine).start, daemon=True).start()
+
+    def _boot():
+        (manager or engine).start()
+        try:
+            from web import pa_bridge
+
+            pa_bridge.start()
+        except Exception:  # noqa: BLE001
+            pass
+
+    threading.Thread(target=_boot, daemon=True).start()
 
 
 @app.on_event('shutdown')
@@ -122,6 +134,14 @@ def api_config():
     return _read('get_config')
 
 
+@app.get("/api/token-stats")
+def api_token_stats():
+    """Token usage & estimated cost (persistent ledger, all markets)."""
+    from sim import token_stats
+
+    return JSONResponse(token_stats.get_report())
+
+
 @app.post("/api/config")
 async def api_set_config(req: Request):
     body = await req.json()
@@ -156,6 +176,10 @@ def api_stream():
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+if BINANCE_GUIDE.exists():
+    app.mount("/binance-guide", StaticFiles(directory=BINANCE_GUIDE, html=True), name="binance-guide")
+if CLOUD_GUIDE.exists():
+    app.mount("/cloud-guide", StaticFiles(directory=CLOUD_GUIDE, html=True), name="cloud-guide")
 if VIZ.exists():
     app.mount("/replay", StaticFiles(directory=VIZ, html=True), name="replay")
 
