@@ -160,7 +160,7 @@ episodes/       回测局 97 个；episodes_live/ 实盘局（目前 0 个，端
 - K 线：`D:\MT5_K线数据\XAUUSD_M15.parquet`、`..._H1.parquet`（到 2026-09；`time` 秒级 Unix）
 - tick：`D:\MT5_tick数据\tickmonths\XAUUSD_YYYYMM.parquet`（`ms` 毫秒级；`bid_p`/`ask_p` 为价格×100）
 
-默认使用内置默认接口。API Key 可在设置页填写，或通过环境变量提供；切换 API URL 时请填写对应接口的 Key。**不要提交密钥。**
+模型配置（base/model/key）统一由 PA Agent 的 `config/settings.json` 的 `provider` 提供，Self-Evolving 自动读取并在设置页只读展示；修改请到 PA Agent「AI 设置」。**不要提交密钥。**
 
 ## 实战看盘
 
@@ -168,7 +168,7 @@ episodes/       回测局 97 个；episodes_live/ 实盘局（目前 0 个，端
 - 页面：顶栏品种+周期+价格+AI 状态+收盘倒计时；M15 主图 + H1 小图 + 右栏（决策/持仓/时间线/设置）。切换品种/周期只在设置页做。不显示战绩、今日 R、MT5 灯。
 - 两个 AI 辅助开关（独立）：**订单流/期权辅助**（持仓量变化、主动买卖量、多空占比、期权墙、Max Pain、Put/Call、IV；期权接口用 `underlyingAsset=XAU`）；**热力图/成交量辅助**（挂单墙、现价±1ATR 挂单量比、成交量分布 POC/价值区）。原则：只给数字和中性描述、不下结论，取不到的部分自动跳过。
 - 图上两层（可单独关）：挂单热力图（每 10 秒快照，青=买、红=卖）；成交量分布（近 72 小时 1 分钟 K 线估算，POC 金线）。
-- 存盘（重启不丢，均在 .gitignore）：设置值 `web/.live_settings.json`；热力图分钟桶 `web/.heat_cache.jsonl`（保留 48 小时）；模型自定义 `web/.model_cfg.json`。
+- 存盘（重启不丢，均在 .gitignore）：设置值 `web/.live_settings.json`；热力图分钟桶 `web/.heat_cache.jsonl`（保留 48 小时）；模型配置统一来自 PA Agent 的 `config/settings.json`，不再使用 `web/.model_cfg.json`。
 
 接口：`/api/state`（1s 轮询）、`/api/bars`、`/api/heat?since=`、`/api/trace`（最近一次发给 AI 的全文）、`/api/stream`（SSE）、`/api/config`（GET/POST）、`/api/toggle`、`/api/switch`、`/replay/`。
 

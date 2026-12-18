@@ -23,6 +23,37 @@ OVERRIDE_BASE: str = ""
 OVERRIDE_MODEL: str = ""
 OVERRIDE_KEY: str = ""
 
+# 模型配置统一来源：PA Agent 的 config/settings.json -> provider。
+_PA_ROOT = Path(os.environ.get("PA_AGENT_ROOT") or (Path(__file__).resolve().parents[2] / "PA_Agent"))
+_PA_SETTINGS = _PA_ROOT / "config" / "settings.json"
+_PA_CACHE: dict = {"mtime": None, "cfg": {}}
+
+
+def _pa_provider() -> dict:
+    """读取 PA Agent 的 provider（base/model/key），按文件 mtime 缓存。"""
+    try:
+        mtime = _PA_SETTINGS.stat().st_mtime_ns
+    except OSError:
+        _PA_CACHE["mtime"] = None
+        _PA_CACHE["cfg"] = {}
+        return {}
+    if _PA_CACHE["mtime"] != mtime:
+        cfg: dict = {}
+        try:
+            raw = json.loads(_PA_SETTINGS.read_text(encoding="utf-8"))
+            prov = raw.get("provider") if isinstance(raw, dict) else None
+            if isinstance(prov, dict):
+                base = str(prov.get("base_url") or "").strip()
+                model = str(prov.get("model") or "").strip()
+                key = str(prov.get("api_key") or "").strip()
+                if base and model and key:
+                    cfg = {"base": base, "model": model, "key": key}
+        except (OSError, ValueError, TypeError):
+            cfg = {}
+        _PA_CACHE["mtime"] = mtime
+        _PA_CACHE["cfg"] = cfg
+    return dict(_PA_CACHE["cfg"])
+
 
 def _load_overrides() -> None:
     """启动时从本地文件载入用户填的 base/model/key。"""
@@ -85,27 +116,37 @@ def _key_default(base: str) -> str:
 
 def model_config() -> dict:
     """内部实现。"""
+    shared = _pa_provider()
     base = _base()
-    key = OVERRIDE_KEY or _key_default(base)
+    key = shared.get("key") or OVERRIDE_KEY or _key_default(base)
+    is_override = bool(OVERRIDE_BASE or OVERRIDE_MODEL or OVERRIDE_KEY)
     return {
         "base": base,
         "model": _model(),
         "key_mask": _mask(key),
         "has_key": bool(key),
-        "is_custom": bool(OVERRIDE_BASE or OVERRIDE_MODEL or OVERRIDE_KEY),
+        "is_custom": bool(shared or is_override),
+        "source": "pa_agent" if shared else ("custom" if is_override else "default"),
     }
 
 
 def _base() -> str:
-    return OVERRIDE_BASE or BASE
+    shared = _pa_provider()
+    return shared.get("base") or OVERRIDE_BASE or BASE
 
 
 def _model() -> str:
+    shared = _pa_provider()
+    if shared.get("model"):
+        return shared["model"]
     default = _LEGACY_MODEL if _base().rstrip("/") == _LEGACY_BASE.rstrip("/") else MODEL
     return OVERRIDE_MODEL or default
 
 
 def _key(base: str) -> str:
+    shared = _pa_provider()
+    if shared.get("key") and base.rstrip("/") == _base().rstrip("/"):
+        return shared["key"]
     key = OVERRIDE_KEY
     if key and base.rstrip("/") == _base().rstrip("/"):
         return key

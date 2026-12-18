@@ -1193,20 +1193,19 @@
       </div>
 
       <div class="card"><div class="card-h"><span class="card-t">MODEL · 模型</span>
-        <span class="muted small">${CFG.model && CFG.model.is_custom ? "自定义" : "默认网关"}</span></div>
+        <span class="muted small">${CFG.model && CFG.model.source === "pa_agent" ? "PA Agent 共享" : (CFG.model && CFG.model.is_custom ? "自定义" : "默认网关")}</span></div>
         <div class="set-row"><label>API URL</label>
-          <input class="txt w" id="setBase" placeholder="https://.../v1" value="${esc(CFG.model ? CFG.model.base : "")}"></div>
+          <input class="txt w" id="setBase" readonly value="${esc(CFG.model ? CFG.model.base : "")}"></div>
         <div class="set-row"><label>模型名</label>
-          <input class="txt w" id="setModel" placeholder="填写接口支持的型号" value="${esc(CFG.model ? CFG.model.model : "")}"></div>
+          <input class="txt w" id="setModel" readonly value="${esc(CFG.model ? CFG.model.model : "")}"></div>
         <div class="set-row"><label>API Key</label>
-          <input class="txt w" id="setKey" type="password" autocomplete="off"
-                 placeholder="${CFG.model && CFG.model.has_key ? esc(CFG.model.key_mask) + "（留空=不改）" : "填入你的 Key"}"></div>
+          <input class="txt w" id="setKey" type="password" autocomplete="off" readonly
+                 placeholder="${CFG.model && CFG.model.has_key ? esc(CFG.model.key_mask) + "（由 PA Agent 管理）" : "未配置"}"></div>
         <div class="set-row settings-actions" style="flex-wrap:wrap;gap:8px">
           <button type="button" class="icon-btn" id="openTokenGuide" aria-haspopup="dialog">获取无限分析白嫖Token功能</button>
           <span class="muted small" id="modelMsg" role="status" style="margin-left:auto"></span>
-          <button class="icon-btn" id="saveModel">
-            <svg viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg>保存模型</button></div>
-        <div class="set-hint settings-footer">填写 API 基础地址，不带 /chat/completions；留空使用默认接口。切换地址时请填写对应的 Key。Key 仅保存在本地，保存后下次调用生效。</div></div>
+          <button class="icon-btn" id="saveModel" style="display:none">保存模型</button></div>
+        <div class="set-hint settings-footer">模型配置统一由 PA Agent「AI 设置」管理（config/settings.json -> provider），修改后 Self-Evolving 下次调用自动生效，无需在此重复填写。</div></div>
 
       <div class="card"><div class="card-h"><span class="card-t">RULES · 规则参数</span></div>
         <div class="settings-item">
