@@ -70,6 +70,10 @@ def decode_klines(raw: list, limit: int) -> tuple[pd.DataFrame, dict | None]:
                     bar[name] = None  # 缺失不能解释为主动买入量为零
             rows.append(bar)
         else:
+            try:
+                bar["taker_buy_volume"] = float(k[9])
+            except (IndexError, TypeError, ValueError, OverflowError):
+                pass
             forming = bar
     df = pd.DataFrame(rows[-limit:], columns=columns + list(extras))
     return df, forming

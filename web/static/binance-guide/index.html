@@ -1,0 +1,1418 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>币安投资美股、黄金教程 · Self-Evolving Trader</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c1320'/%3E%3Crect x='4' y='4' width='56' height='56' rx='11' fill='none' stroke='%23f0b90b' stroke-width='3'/%3E%3Ctext x='32' y='43' text-anchor='middle' font-family='sans-serif' font-weight='800' font-size='32' fill='%23f0b90b'%3EB%3C/text%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg: #05080f;
+      --bg-grad-1: rgba(240, 185, 11, 0.08);
+      --bg-grad-2: rgba(94, 234, 212, 0.07);
+      --bg-grad-3: rgba(56, 189, 248, 0.07);
+      --panel: rgba(13, 20, 33, 0.88);
+      --panel-2: rgba(19, 29, 47, 0.78);
+      --panel-hover: rgba(25, 38, 60, 0.92);
+      --border: rgba(132, 182, 228, 0.14);
+      --border-strong: rgba(132, 182, 228, 0.28);
+      --text: #eaf0f8;
+      --text-2: #b9c7da;
+      --muted: #7f92ab;
+      --gold: #f0b90b;
+      --gold-hi: #ffd34d;
+      --gold-soft: rgba(240, 185, 11, 0.14);
+      --gold-border: rgba(240, 185, 11, 0.38);
+      --accent: #5eead4;
+      --accent-soft: rgba(94, 234, 212, 0.12);
+      --accent-border: rgba(94, 234, 212, 0.34);
+      --ok: #2ee6b6;
+      --ok-soft: rgba(46, 230, 182, 0.12);
+      --ok-border: rgba(46, 230, 182, 0.35);
+      --shadow: 0 14px 40px rgba(0, 0, 0, 0.38);
+      --radius: 16px;
+      --radius-sm: 11px;
+      --font: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --mono: "JetBrains Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+    }
+
+    html[data-theme="light"] {
+      --bg: #f4f6fa;
+      --bg-grad-1: rgba(240, 185, 11, 0.12);
+      --bg-grad-2: rgba(14, 165, 233, 0.08);
+      --bg-grad-3: rgba(16, 185, 129, 0.06);
+      --panel: rgba(255, 255, 255, 0.94);
+      --panel-2: #f8fafd;
+      --panel-hover: #eef3fa;
+      --border: rgba(15, 23, 42, 0.10);
+      --border-strong: rgba(15, 23, 42, 0.20);
+      --text: #0f172a;
+      --text-2: #334155;
+      --muted: #64748b;
+      --gold: #d99b00;
+      --gold-hi: #f0b90b;
+      --gold-soft: rgba(240, 185, 11, 0.14);
+      --gold-border: rgba(217, 155, 0, 0.42);
+      --accent: #0d9488;
+      --accent-soft: rgba(13, 148, 136, 0.10);
+      --accent-border: rgba(13, 148, 136, 0.32);
+      --ok: #059669;
+      --ok-soft: rgba(5, 150, 105, 0.10);
+      --ok-border: rgba(5, 150, 105, 0.34);
+      --shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: var(--font);
+      color: var(--text);
+      background:
+        radial-gradient(960px 560px at 8% -8%, var(--bg-grad-1), transparent 62%),
+        radial-gradient(880px 540px at 94% 2%, var(--bg-grad-3), transparent 58%),
+        radial-gradient(820px 620px at 50% 108%, var(--bg-grad-2), transparent 62%),
+        var(--bg);
+      background-attachment: fixed;
+      line-height: 1.72;
+      font-size: 15px;
+      min-height: 100vh;
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    button { font: inherit; color: inherit; cursor: pointer; }
+
+    /* ---- 顶栏 ---- */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      background: color-mix(in srgb, var(--bg) 82%, transparent);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 1140px;
+      margin: 0 auto;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+    }
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      flex: 0 0 auto;
+      background: linear-gradient(135deg, #f0b90b, #c58a00);
+      color: #161100;
+      font-weight: 800;
+      font-size: 16px;
+      box-shadow: 0 4px 16px rgba(240, 185, 11, 0.28);
+    }
+    .brand-title {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .offline-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ok);
+      background: var(--ok-soft);
+      border: 1px solid var(--ok-border);
+      white-space: nowrap;
+    }
+    .offline-pill::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--ok);
+    }
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 0 0 auto;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border-radius: 9px;
+      border: 1px solid var(--border-strong);
+      background: var(--panel-2);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: background 0.16s, border-color 0.16s, transform 0.12s, box-shadow 0.16s;
+      white-space: nowrap;
+    }
+    .btn:hover {
+      text-decoration: none;
+      background: var(--panel-hover);
+      border-color: var(--accent-border);
+    }
+    .btn:active { transform: translateY(1px); }
+    .btn-gold {
+      background: var(--gold);
+      color: #191300;
+      border-color: var(--gold-hi);
+      font-weight: 700;
+      box-shadow: 0 6px 20px rgba(240, 185, 11, 0.24);
+    }
+    .btn-gold:hover {
+      background: var(--gold-hi);
+      color: #191300;
+      border-color: var(--gold-hi);
+      box-shadow: 0 8px 24px rgba(240, 185, 11, 0.34);
+    }
+    .btn-accent {
+      color: var(--accent);
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+    }
+    .btn-accent:hover {
+      background: color-mix(in srgb, var(--accent-soft) 160%, transparent);
+    }
+    .btn-sm {
+      padding: 5px 10px;
+      font-size: 12.5px;
+      border-radius: 8px;
+    }
+
+    /* ---- 主布局 ---- */
+    .shell {
+      max-width: 1140px;
+      margin: 0 auto;
+      padding: 24px 20px 64px;
+      display: grid;
+      grid-template-columns: 224px minmax(0, 1fr);
+      gap: 24px;
+      align-items: start;
+    }
+
+    /* ---- 左侧导航 ---- */
+    .sidebar {
+      position: sticky;
+      top: 76px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .toc-card, .quick-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      box-shadow: var(--shadow);
+    }
+    .side-label {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 10px;
+      padding: 0 4px;
+    }
+    .toc-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .toc-link {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 7px 9px;
+      border-radius: 9px;
+      color: var(--text-2);
+      font-size: 13px;
+      font-weight: 500;
+      transition: background 0.15s, color 0.15s;
+    }
+    .toc-link:hover {
+      text-decoration: none;
+      background: var(--panel-2);
+      color: var(--text);
+    }
+    .toc-link.active {
+      background: var(--gold-soft);
+      color: var(--gold);
+      font-weight: 700;
+    }
+    .toc-num {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 700;
+      min-width: 22px;
+      height: 20px;
+      border-radius: 6px;
+      display: grid;
+      place-items: center;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .toc-link.active .toc-num {
+      background: var(--gold);
+      border-color: var(--gold);
+      color: #191300;
+    }
+
+    .quick-code-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--gold-soft);
+      border: 1px solid var(--gold-border);
+      margin-bottom: 10px;
+    }
+    .quick-code-val {
+      font-family: var(--mono);
+      font-weight: 700;
+      font-size: 14px;
+      color: var(--gold);
+      letter-spacing: 0.06em;
+    }
+    .quick-symbols {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .chip-copy {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 8px;
+      border-radius: 7px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text-2);
+      transition: border-color 0.15s, color 0.15s, background 0.15s;
+    }
+    .chip-copy:hover {
+      border-color: var(--gold-border);
+      color: var(--gold);
+      background: var(--gold-soft);
+    }
+
+    /* ---- 右侧正文 ---- */
+    .content {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      min-width: 0;
+    }
+
+    .hero {
+      background: linear-gradient(155deg, color-mix(in srgb, var(--panel) 94%, var(--gold) 6%), var(--panel));
+      border: 1px solid var(--border-strong);
+      border-radius: 20px;
+      padding: 26px 28px;
+      box-shadow: var(--shadow);
+      position: relative;
+      overflow: hidden;
+    }
+    .hero::after {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, var(--gold), var(--accent), transparent);
+      opacity: 0.85;
+    }
+    .hero-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--gold);
+      margin-bottom: 10px;
+    }
+    .hero h1 {
+      font-size: clamp(22px, 3vw, 29px);
+      line-height: 1.3;
+      letter-spacing: -0.01em;
+      margin-bottom: 10px;
+    }
+    .hero-sub {
+      color: var(--text-2);
+      font-size: 14.5px;
+      max-width: 68ch;
+      margin-bottom: 18px;
+    }
+
+    .notice-banner {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 14px 16px;
+      border-radius: 13px;
+      background: var(--gold-soft);
+      border: 1px solid var(--gold-border);
+      margin-bottom: 18px;
+    }
+    .notice-icon {
+      width: 24px;
+      height: 24px;
+      border-radius: 8px;
+      background: var(--gold);
+      color: #191300;
+      font-weight: 800;
+      font-size: 14px;
+      display: grid;
+      place-items: center;
+      flex: 0 0 auto;
+      margin-top: 2px;
+    }
+    .notice-banner strong {
+      color: var(--text);
+      font-size: 15px;
+    }
+    .notice-banner span {
+      display: block;
+      font-size: 13px;
+      color: var(--text-2);
+      margin-top: 2px;
+    }
+
+    .flow-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .flow-item {
+      padding: 10px 12px;
+      border-radius: 11px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .flow-item small {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--gold);
+      font-weight: 700;
+    }
+    .flow-item b {
+      font-size: 13px;
+      color: var(--text);
+    }
+
+    /* ---- 步骤卡片 ---- */
+    .step-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px 26px;
+      box-shadow: var(--shadow);
+      scroll-margin-top: 78px;
+    }
+    .step-head {
+      display: flex;
+      align-items: center;
+      gap: 13px;
+      margin-bottom: 14px;
+      padding-bottom: 13px;
+      border-bottom: 1px solid var(--border);
+    }
+    .step-badge {
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 800;
+      padding: 4px 10px;
+      border-radius: 9px;
+      background: var(--gold-soft);
+      border: 1px solid var(--gold-border);
+      color: var(--gold);
+      flex: 0 0 auto;
+    }
+    .step-head h2 {
+      font-size: 19px;
+      font-weight: 700;
+      line-height: 1.35;
+    }
+    .step-tag {
+      margin-left: auto;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      padding: 3px 9px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .step-body p {
+      color: var(--text-2);
+      margin-bottom: 12px;
+    }
+    .step-body p:last-child { margin-bottom: 0; }
+    .step-body strong { color: var(--text); }
+
+    /* ---- 行动卡片 / 链接卡片 ---- */
+    .cta-panel {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 16px 18px;
+      border-radius: 13px;
+      background: linear-gradient(135deg, var(--gold-soft), var(--panel-2));
+      border: 1px solid var(--gold-border);
+      margin: 14px 0;
+    }
+    .cta-info {
+      min-width: 0;
+      flex: 1 1 280px;
+    }
+    .cta-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 4px;
+    }
+    .url-text {
+      font-family: var(--mono);
+      font-size: 12.5px;
+      color: var(--muted);
+      word-break: break-all;
+      line-height: 1.45;
+    }
+    .cta-btns {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .invite-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 13px 16px;
+      border-radius: 12px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      margin-top: 12px;
+    }
+    .invite-left {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .code-pill {
+      font-family: var(--mono);
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      padding: 4px 12px;
+      border-radius: 8px;
+      background: var(--gold-soft);
+      border: 1px solid var(--gold-border);
+      color: var(--gold);
+    }
+    .invite-note {
+      font-size: 13px;
+      color: var(--text-2);
+    }
+
+    /* ---- 下载三列卡片 ---- */
+    .dl-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin: 14px 0;
+    }
+    .dl-card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 15px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+      transition: border-color 0.16s, transform 0.14s;
+    }
+    .dl-card:hover {
+      border-color: var(--border-strong);
+      transform: translateY(-1px);
+    }
+    .dl-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .dl-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .dl-badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid var(--accent-border);
+    }
+    .dl-badge.backup {
+      background: var(--gold-soft);
+      color: var(--gold);
+      border-color: var(--gold-border);
+    }
+    .dl-pwd {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 8px;
+      padding: 4px 9px;
+      border-radius: 8px;
+      background: var(--gold-soft);
+      border: 1px solid var(--gold-border);
+      font-size: 12.5px;
+      color: var(--text);
+    }
+    .dl-pwd code {
+      font-family: var(--mono);
+      font-weight: 800;
+      color: var(--gold);
+      font-size: 13.5px;
+    }
+    .dl-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+
+    /* ---- 提示条 ---- */
+    .callout {
+      padding: 13px 15px;
+      border-radius: 12px;
+      font-size: 14px;
+      margin-top: 12px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text-2);
+    }
+    .callout-ok {
+      background: var(--ok-soft);
+      border-color: var(--ok-border);
+      color: var(--text);
+    }
+    .callout-ok strong { color: var(--ok); }
+    .callout-gold {
+      background: var(--gold-soft);
+      border-color: var(--gold-border);
+      color: var(--text);
+    }
+    .callout-gold strong { color: var(--gold); }
+
+    /* ---- 图文展示 ---- */
+    .fig-grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      margin-top: 16px;
+      align-items: start;
+    }
+    .split-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(240px, 320px);
+      gap: 20px;
+      align-items: start;
+      margin-top: 10px;
+    }
+    .shot-card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .shot-head {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .shot-step {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--accent);
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      padding: 1px 7px;
+      border-radius: 6px;
+      margin-right: 6px;
+    }
+    .zoom-hint {
+      font-size: 11.5px;
+      color: var(--muted);
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .shot-frame {
+      padding: 12px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      background: rgba(3, 6, 12, 0.36);
+      cursor: zoom-in;
+    }
+    html[data-theme="light"] .shot-frame {
+      background: #e9eef5;
+    }
+    .shot-frame.light-surface {
+      background: #ffffff;
+      padding: 14px;
+    }
+    .shot-frame img {
+      display: block;
+      max-width: 100%;
+      max-height: 460px;
+      width: auto;
+      height: auto;
+      border-radius: 9px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.28);
+      transition: transform 0.18s ease;
+    }
+    .shot-frame.light-surface img {
+      max-height: 320px;
+      box-shadow: none;
+      border-color: rgba(15, 23, 42, 0.08);
+    }
+    .shot-frame:hover img {
+      transform: scale(1.015);
+    }
+    .shot-cap {
+      padding: 10px 14px 12px;
+      font-size: 13.5px;
+      color: var(--text-2);
+      border-top: 1px solid var(--border);
+    }
+
+    /* ---- 第 6 节子模块 ---- */
+    .sub-block {
+      margin-top: 20px;
+      padding-top: 18px;
+      border-top: 1px dashed var(--border-strong);
+    }
+    .sub-block:first-child {
+      margin-top: 0;
+      padding-top: 0;
+      border-top: none;
+    }
+    .sub-title {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 9px;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 10px;
+    }
+    .sub-pill {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      color: var(--accent);
+    }
+    .sub-pill.gold {
+      background: var(--gold-soft);
+      border-color: var(--gold-border);
+      color: var(--gold);
+    }
+
+    .ticker-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .ticker-card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 11px 12px;
+      text-align: left;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      transition: border-color 0.15s, background 0.15s, transform 0.12s;
+    }
+    .ticker-card:hover {
+      border-color: var(--gold-border);
+      background: var(--gold-soft);
+      transform: translateY(-1px);
+    }
+    .ticker-name {
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .ticker-sym {
+      font-family: var(--mono);
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .ticker-act {
+      font-size: 11px;
+      color: var(--gold);
+      margin-top: 2px;
+    }
+
+    .gold-box {
+      padding: 18px;
+      border-radius: 14px;
+      background: linear-gradient(145deg, var(--gold-soft), var(--panel-2));
+      border: 1px solid var(--gold-border);
+    }
+
+    /* ---- 页脚 ---- */
+    .footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 12.5px;
+      padding: 10px 0 6px;
+    }
+
+    /* ---- 图片灯箱 ---- */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(3, 6, 12, 0.86);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox-inner {
+      max-width: min(960px, 94vw);
+      max-height: 92vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    .lightbox-inner img {
+      max-width: 100%;
+      max-height: 80vh;
+      border-radius: 12px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+      background: #101622;
+    }
+    .lightbox-bar {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      color: #e6eef8;
+      font-size: 14px;
+    }
+
+    /* ---- Toast ---- */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 26px;
+      transform: translate(-50%, 16px);
+      z-index: 120;
+      padding: 9px 16px;
+      border-radius: 10px;
+      background: #101b2d;
+      color: #f0f6ff;
+      border: 1px solid var(--gold-border);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      font-size: 13.5px;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s, transform 0.18s;
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    /* ---- 响应式 ---- */
+    @media (max-width: 920px) {
+      .shell {
+        grid-template-columns: 1fr;
+        padding: 16px 14px 52px;
+      }
+      .sidebar {
+        position: static;
+      }
+      .toc-list {
+        flex-direction: row;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .toc-link {
+        padding: 5px 9px;
+        font-size: 12.5px;
+      }
+      .quick-card { display: none; }
+      .flow-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .dl-grid { grid-template-columns: 1fr; }
+      .fig-grid-2 { grid-template-columns: 1fr; }
+      .split-row { grid-template-columns: 1fr; }
+      .ticker-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 560px) {
+      .topbar-inner { padding: 10px 14px; }
+      .offline-pill { display: none; }
+      .hero, .step-card { padding: 18px 16px; }
+      .step-tag { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">B</div>
+        <span class="brand-title">币安投资美股、黄金教程</span>
+        <span class="offline-pill">本地离线版</span>
+      </div>
+      <div class="top-actions">
+        <button type="button" class="btn btn-sm" id="themeToggle" title="切换深色 / 浅色阅读主题">切换浅色</button>
+        <a class="btn btn-sm btn-accent" id="backHome" href="/">返回看盘</a>
+      </div>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="sidebar" aria-label="目录与快捷复制">
+      <nav class="toc-card">
+        <div class="side-label">教程步骤</div>
+        <ul class="toc-list">
+          <li><a class="toc-link active" href="#step-1"><span class="toc-num">01</span>注册币安账号</a></li>
+          <li><a class="toc-link" href="#step-2"><span class="toc-num">02</span>下载币安 APP</a></li>
+          <li><a class="toc-link" href="#step-3"><span class="toc-num">03</span>完成身份认证</a></li>
+          <li><a class="toc-link" href="#step-4"><span class="toc-num">04</span>C2C 买 USDT 入金</a></li>
+          <li><a class="toc-link" href="#step-5"><span class="toc-num">05</span>卖出 USDT 出金</a></li>
+          <li><a class="toc-link" href="#step-6"><span class="toc-num">06</span>买美股 / 大A / 黄金</a></li>
+        </ul>
+      </nav>
+
+      <div class="quick-card">
+        <div class="side-label">手续费优惠邀请码</div>
+        <div class="quick-code-box">
+          <span class="quick-code-val">OD8OV89U</span>
+          <button type="button" class="btn btn-sm btn-gold" data-copy="OD8OV89U" data-label="邀请码">复制</button>
+        </div>
+        <div class="side-label" style="margin-top:12px">常用合约速查（点击复制）</div>
+        <div class="quick-symbols">
+          <button type="button" class="chip-copy" data-copy="XAUUSDT" data-label="黄金合约">XAUUSDT</button>
+          <button type="button" class="chip-copy" data-copy="NVDAUSDT" data-label="英伟达合约">NVDAUSDT</button>
+          <button type="button" class="chip-copy" data-copy="MUUSDT" data-label="美光合约">MUUSDT</button>
+          <button type="button" class="chip-copy" data-copy="GOOGLUSDT" data-label="谷歌合约">GOOGLUSDT</button>
+          <button type="button" class="chip-copy" data-copy="TSLAUSDT" data-label="特斯拉合约">TSLAUSDT</button>
+          <button type="button" class="chip-copy" data-copy="KSTRUSDT" data-label="科创50合约">KSTRUSDT</button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="content">
+      <!-- 总览卡片 -->
+      <section class="hero">
+        <div class="hero-eyebrow">BINANCE GUIDE · 图文全流程</div>
+        <h1>币安投资美股、黄金教程</h1>
+        <p class="hero-sub">
+          从账号注册、APP 下载、实名认证，到使用 USDT 交易美股、做空科创 50 与交易黄金（XAUUSDT）的完整操作指引。本页面图文已全部内置本地，无网络也可随时查阅。
+        </p>
+
+        <div class="notice-banner" role="note">
+          <div class="notice-icon">!</div>
+          <div>
+            <strong>注意：全程不需要翻墙，直接用国内网络就可以，优先使用邮箱注册。</strong>
+            <span>注册链接与邀请码可享手续费减免；页面中所有配图均支持点击放大查看。</span>
+          </div>
+        </div>
+
+        <div class="flow-strip">
+          <div class="flow-item"><small>STEP 01-02</small><b>注册并下载 APP</b></div>
+          <div class="flow-item"><small>STEP 03</small><b>完成实名身份认证</b></div>
+          <div class="flow-item"><small>STEP 04-05</small><b>C2C 买卖 USDT 出入金</b></div>
+          <div class="flow-item"><small>STEP 06</small><b>合约买美股 / 黄金</b></div>
+        </div>
+      </section>
+
+      <!-- 步骤 1 -->
+      <section class="step-card" id="step-1">
+        <div class="step-head">
+          <span class="step-badge">01</span>
+          <h2>注册币安账号</h2>
+          <span class="step-tag">优先使用邮箱注册</span>
+        </div>
+        <div class="step-body">
+          <p>先点击下方的官方邀请注册链接完成注册。<strong>用该链接注册可以帮你降低交易手续费</strong>；如果已经通过该链接进入注册页，则不需要再手动填写邀请码。</p>
+
+          <div class="cta-panel">
+            <div class="cta-info">
+              <div class="cta-title">币安手续费优惠注册链接（国内网络直连）</div>
+              <div class="url-text">https://www.bsmkweb.net/join?ref=OD8OV89U</div>
+            </div>
+            <div class="cta-btns">
+              <a class="btn btn-gold" href="https://www.bsmkweb.net/join?ref=OD8OV89U" target="_blank" rel="noopener noreferrer">前往注册币安 ↗</a>
+              <button type="button" class="btn" data-copy="https://www.bsmkweb.net/join?ref=OD8OV89U" data-label="注册链接">复制链接</button>
+            </div>
+          </div>
+
+          <div class="invite-row">
+            <div class="invite-left">
+              <span class="invite-note">或者手动填写邀请码：</span>
+              <span class="code-pill">OD8OV89U</span>
+              <span class="invite-note">同样可以降低手续费（点上方链接注册无需再填）</span>
+            </div>
+            <button type="button" class="btn btn-sm btn-accent" data-copy="OD8OV89U" data-label="邀请码">复制邀请码</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 步骤 2 -->
+      <section class="step-card" id="step-2">
+        <div class="step-head">
+          <span class="step-badge">02</span>
+          <h2>下载币安 APP</h2>
+          <span class="step-tag">官网 / 网盘备用</span>
+        </div>
+        <div class="step-body">
+          <p>币安 APP 可直接从币安官网按手机系统下载，也可以使用下方的百度网盘备用链接。安装完成后，<strong>优先使用邮箱注册或登录</strong>。</p>
+
+          <div class="dl-grid">
+            <div class="dl-card">
+              <div>
+                <div class="dl-head">
+                  <span class="dl-title">安卓手机</span>
+                  <span class="dl-badge">官方直链</span>
+                </div>
+                <div class="url-text">https://www.bsmkweb.net/d/Kjs5MXUYFBsqKmxudDsqMQ.F0002187?utm_medium=web_share_copy</div>
+              </div>
+              <div class="dl-actions">
+                <a class="btn btn-sm btn-gold" href="https://www.bsmkweb.net/d/Kjs5MXUYFBsqKmxudDsqMQ.F0002187?utm_medium=web_share_copy" target="_blank" rel="noopener noreferrer">安卓下载 ↗</a>
+                <button type="button" class="btn btn-sm" data-copy="https://www.bsmkweb.net/d/Kjs5MXUYFBsqKmxudDsqMQ.F0002187?utm_medium=web_share_copy" data-label="安卓下载链接">复制</button>
+              </div>
+            </div>
+
+            <div class="dl-card">
+              <div>
+                <div class="dl-head">
+                  <span class="dl-title">苹果手机</span>
+                  <span class="dl-badge">官网页面</span>
+                </div>
+                <div class="url-text">https://www.binance.com/zh-CN/download</div>
+              </div>
+              <div class="dl-actions">
+                <a class="btn btn-sm btn-gold" href="https://www.binance.com/zh-CN/download" target="_blank" rel="noopener noreferrer">苹果下载 ↗</a>
+                <button type="button" class="btn btn-sm" data-copy="https://www.binance.com/zh-CN/download" data-label="苹果下载链接">复制</button>
+              </div>
+            </div>
+
+            <div class="dl-card">
+              <div>
+                <div class="dl-head">
+                  <span class="dl-title">百度网盘下载</span>
+                  <span class="dl-badge backup">备用渠道</span>
+                </div>
+                <div class="url-text">https://pan.baidu.com/s/1-dJRralrpGqYYRtvc2PJ5Q?pwd=6295</div>
+                <div class="dl-pwd">提取码：<code>6295</code></div>
+              </div>
+              <div class="dl-actions">
+                <a class="btn btn-sm btn-accent" href="https://pan.baidu.com/s/1-dJRralrpGqYYRtvc2PJ5Q?pwd=6295" target="_blank" rel="noopener noreferrer">打开网盘 ↗</a>
+                <button type="button" class="btn btn-sm" data-copy="6295" data-label="百度网盘提取码">复制提取码</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="callout callout-gold">
+            <strong>注册提醒：</strong>安装打开 APP 后，优先使用邮箱注册（全程国内网络即可，无需翻墙）。
+          </div>
+        </div>
+      </section>
+
+      <!-- 步骤 3 -->
+      <section class="step-card" id="step-3">
+        <div class="step-head">
+          <span class="step-badge">03</span>
+          <h2>完成身份认证（实名认证）</h2>
+          <span class="step-tag">开启充提与交易前提</span>
+        </div>
+        <div class="step-body">
+          <p>登录币安账号后，按页面引导完成身份认证（即实名认证）。<strong>认证通过后，才能正常进行充值、提现和交易。</strong></p>
+        </div>
+      </section>
+
+      <!-- 步骤 4 -->
+      <section class="step-card" id="step-4">
+        <div class="step-head">
+          <span class="step-badge">04</span>
+          <h2>用人民币买 USDT（C2C 入金）</h2>
+          <span class="step-tag">支付宝 / 微信</span>
+        </div>
+        <div class="step-body">
+          <p>注册登录并完成身份认证后，即可进行 <strong>C2C 买卖 USDT</strong>。C2C 支持直接用支付宝或微信的人民币购买 USDT（相当于美元）；交易盈利之后，也可以通过同样入口卖出 USDT（即出金、提现），商家会直接把人民币转到你的支付宝或微信。</p>
+
+          <div class="fig-grid-2">
+            <figure class="shot-card">
+              <div class="shot-head">
+                <span><span class="shot-step">4.1</span>打开个人菜单</span>
+                <span class="zoom-hint">点击放大</span>
+              </div>
+              <div class="shot-frame" data-zoom="./01_avatar.png" data-caption="4.1 首先点击币安首页左上角头像">
+                <img src="./01_avatar.png" alt="首先点击左上角头像" loading="lazy" />
+              </div>
+              <figcaption class="shot-cap">首先点击首页<strong>左上角头像</strong>进入功能菜单。</figcaption>
+            </figure>
+
+            <figure class="shot-card">
+              <div class="shot-head">
+                <span><span class="shot-step">4.2</span>进入 C2C 买币</span>
+                <span class="zoom-hint">点击放大</span>
+              </div>
+              <div class="shot-frame" data-zoom="./02_c2c.png" data-caption="4.2 在快捷入口找到「C2C买币」，即可买入或卖出 USDT">
+                <img src="./02_c2c.png" alt="找到C2C买币入口" loading="lazy" />
+              </div>
+              <figcaption class="shot-cap">在「快捷入口」中找到 <strong>C2C买币</strong>，即可在里面买入或卖出 USDT。</figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <!-- 步骤 5 -->
+      <section class="step-card" id="step-5">
+        <div class="step-head">
+          <span class="step-badge">05</span>
+          <h2>卖出 USDT 出金</h2>
+          <span class="step-tag">务必勾选冻结赔付</span>
+        </div>
+        <div class="step-body">
+          <div class="split-row">
+            <div>
+              <p>交易赚到钱后，如果想把盈利换回人民币，进入 C2C 页面切换到 <strong>「我要卖」</strong>（卖出 USDT）。</p>
+              <p>选择支持支付宝或微信收款的商家下单，商家确认后会把对应人民币直接打到你的支付宝或微信账户。</p>
+            </div>
+
+            <figure class="shot-card">
+              <div class="shot-head">
+                <span><span class="shot-step">5.1</span>勾选冻结赔付</span>
+                <span class="zoom-hint">点击放大</span>
+              </div>
+              <div class="shot-frame" data-zoom="./03_sell_shield.png" data-caption="5.1 切换至「我要卖」并勾选「冻结赔付」">
+                <img src="./03_sell_shield.png" alt="卖出USDT时勾选冻结赔付" loading="lazy" />
+              </div>
+              <figcaption class="shot-cap">出金勾选上这个<strong>冻结赔付</strong>。</figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <!-- 步骤 6 -->
+      <section class="step-card" id="step-6">
+        <div class="step-head">
+          <span class="step-badge">06</span>
+          <h2>用 USDT 买美股、做空大 A 与炒黄金</h2>
+          <span class="step-tag">24 小时合约交易</span>
+        </div>
+        <div class="step-body">
+          <!-- 6.1 美股 -->
+          <div class="sub-block">
+            <div class="sub-title">
+              <span class="sub-pill">6.1</span>
+              <span>用 USDT 24 小时交易美股</span>
+            </div>
+            <p>入金拿到 USDT 之后就可以买美股。如果你想 <strong>24 小时随时买卖</strong>，在行情页点击 <strong>「合约」</strong>，再直接搜索美股名称即可找到对应永续合约。</p>
+
+            <div class="fig-grid-2">
+              <figure class="shot-card">
+                <div class="shot-head">
+                  <span><span class="shot-step">入口</span>切换至「合约」</span>
+                  <span class="zoom-hint">点击放大</span>
+                </div>
+                <div class="shot-frame" data-zoom="./04_futures_tab.png" data-caption="想 24 小时随时买卖美股，点击「合约」标签">
+                  <img src="./04_futures_tab.png" alt="点击合约标签" loading="lazy" />
+                </div>
+                <figcaption class="shot-cap">如果想 24 小时随时买，就点击顶部 <strong>合约</strong>。</figcaption>
+              </figure>
+
+              <figure class="shot-card">
+                <div class="shot-head">
+                  <span><span class="shot-step">搜索</span>输入美股代码（如 nvda）</span>
+                  <span class="zoom-hint">点击放大</span>
+                </div>
+                <div class="shot-frame" data-zoom="./05_search_nvda.png" data-caption="搜索美股名称（例如 nvda），选择 U 本位永续合约">
+                  <img src="./05_search_nvda.png" alt="搜索美股合约 NVDAUSDT" loading="lazy" />
+                </div>
+                <figcaption class="shot-cap">在合约栏搜索美股名称即可（例如搜 <code>nvda</code> 找到 <strong>NVDAUSDT 永续</strong>）。</figcaption>
+              </figure>
+            </div>
+
+            <div class="ticker-grid" aria-label="热门美股合约代码">
+              <button type="button" class="ticker-card" data-copy="NVDAUSDT" data-label="英伟达合约">
+                <span class="ticker-name">英伟达（示例）</span>
+                <span class="ticker-sym">NVDAUSDT</span>
+                <span class="ticker-act">点击复制代码</span>
+              </button>
+              <button type="button" class="ticker-card" data-copy="MUUSDT" data-label="美光科技合约">
+                <span class="ticker-name">美光科技</span>
+                <span class="ticker-sym">MUUSDT</span>
+                <span class="ticker-act">点击复制代码</span>
+              </button>
+              <button type="button" class="ticker-card" data-copy="GOOGLUSDT" data-label="谷歌合约">
+                <span class="ticker-name">谷歌</span>
+                <span class="ticker-sym">GOOGLUSDT</span>
+                <span class="ticker-act">点击复制代码</span>
+              </button>
+              <button type="button" class="ticker-card" data-copy="TSLAUSDT" data-label="特斯拉合约">
+                <span class="ticker-name">特斯拉</span>
+                <span class="ticker-sym">TSLAUSDT</span>
+                <span class="ticker-act">点击复制代码</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 6.2 做空大A -->
+          <div class="sub-block">
+            <div class="sub-title">
+              <span class="sub-pill">6.2</span>
+              <span>做空大 A（科创 50）</span>
+              <button type="button" class="btn btn-sm" data-copy="KSTRUSDT" data-label="科创50合约">复制 KSTRUSDT</button>
+            </div>
+            <p>如果你想做空大 A，就搜索并做空 <strong><code>KSTRUSDT</code></strong>，对应的就是<strong>科创 50 相关 ETF</strong>（币安 U 本位永续合约，支持做多 / 做空）。</p>
+
+            <figure class="shot-card" style="margin-top:12px">
+              <div class="shot-head">
+                <span><span class="shot-step">科创 50</span>KSTRUSDT 合约说明</span>
+                <span class="zoom-hint">点击放大</span>
+              </div>
+              <div class="shot-frame light-surface" data-zoom="./06_kstr_card.png" data-caption="做空 KSTRUSDT 即可做空科创 50 相关 ETF">
+                <img src="./06_kstr_card.png" alt="币安做空科创50相关ETF：KSTRUSDT" loading="lazy" />
+              </div>
+              <figcaption class="shot-cap">直接交易 <strong>KSTRUSDT</strong> 即可做多或做空科创 50。</figcaption>
+            </figure>
+          </div>
+
+          <!-- 6.3 黄金 -->
+          <div class="sub-block">
+            <div class="gold-box">
+              <div class="sub-title" style="margin-bottom:12px">
+                <span class="sub-pill gold">6.3</span>
+                <span>炒黄金（XAUUSDT）</span>
+                <button type="button" class="btn btn-sm btn-gold" data-copy="XAUUSDT" data-label="黄金合约">复制 XAUUSDT</button>
+              </div>
+              <div class="split-row" style="margin-top:0">
+                <div>
+                  <p>如果你想炒黄金的话，直接在币安搜索 <strong><code>XAUUSDT</code></strong>，选择黄金永续合约即可交易（本项目看盘默认品种亦支持 <code>XAUUSDT</code>）。</p>
+                  <div class="callout" style="margin-top:12px">
+                    搜索 <code>xau</code> 时会出现 <strong>XAUUSDT（永续 · 黄金）</strong> 与 <code>XAUTUSDT</code>（Tether Gold），教程推荐交易 <strong>XAUUSDT</strong>。
+                  </div>
+                </div>
+                <figure class="shot-card">
+                  <div class="shot-head">
+                    <span><span class="shot-step">黄金</span>搜索 XAUUSDT</span>
+                    <span class="zoom-hint">点击放大</span>
+                  </div>
+                  <div class="shot-frame" data-zoom="./07_search_xau.png" data-caption="搜索 xau，选择 XAUUSDT 黄金永续合约即可交易">
+                    <img src="./07_search_xau.png" alt="搜索XAUUSDT交易黄金" loading="lazy" />
+                  </div>
+                </figure>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <footer class="footer">
+        Self-Evolving Trader 本地离线教程 · 文字与配图均随项目保存在本地；点击外部注册 / 下载链接时需联网打开。
+      </footer>
+    </main>
+  </div>
+
+  <!-- 图片放大灯箱 -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="查看大图">
+    <div class="lightbox-inner">
+      <img id="lightboxImg" src="" alt="" />
+      <div class="lightbox-bar">
+        <span id="lightboxCap"></span>
+        <button type="button" class="btn btn-sm" id="lightboxClose">关闭 (Esc)</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      const root = document.documentElement;
+      const themeBtn = document.getElementById("themeToggle");
+      const backHome = document.getElementById("backHome");
+      const toastEl = document.getElementById("toast");
+      let toastTimer = null;
+
+      if (location.protocol === "file:" && backHome) {
+        backHome.style.display = "none";
+      }
+
+      function applyTheme(theme) {
+        if (theme === "light") {
+          root.setAttribute("data-theme", "light");
+          themeBtn.textContent = "切换深色";
+        } else {
+          root.removeAttribute("data-theme");
+          themeBtn.textContent = "切换浅色";
+        }
+      }
+
+      try {
+        applyTheme(localStorage.getItem("binance_guide_theme") || "dark");
+      } catch (_) {}
+
+      themeBtn.addEventListener("click", () => {
+        const next = root.getAttribute("data-theme") === "light" ? "dark" : "light";
+        applyTheme(next);
+        try { localStorage.setItem("binance_guide_theme", next); } catch (_) {}
+      });
+
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2000);
+      }
+
+      function copyText(text, label) {
+        const okMsg = `已复制${label ? label + "：" : ""}${text}`;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(() => showToast(okMsg)).catch(() => fallbackCopy(text, okMsg));
+        } else {
+          fallbackCopy(text, okMsg);
+        }
+      }
+
+      function fallbackCopy(text, okMsg) {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand("copy");
+          showToast(okMsg);
+        } catch (_) {
+          showToast("复制失败，请手动选中复制");
+        }
+        document.body.removeChild(ta);
+      }
+
+      document.querySelectorAll("[data-copy]").forEach((el) => {
+        el.addEventListener("click", () => {
+          copyText(el.getAttribute("data-copy"), el.getAttribute("data-label") || "");
+        });
+      });
+
+      // 灯箱放大
+      const lb = document.getElementById("lightbox");
+      const lbImg = document.getElementById("lightboxImg");
+      const lbCap = document.getElementById("lightboxCap");
+      const lbClose = document.getElementById("lightboxClose");
+
+      function closeLightbox() {
+        lb.classList.remove("open");
+        lbImg.src = "";
+      }
+
+      document.querySelectorAll("[data-zoom]").forEach((frame) => {
+        frame.addEventListener("click", () => {
+          lbImg.src = frame.getAttribute("data-zoom");
+          lbImg.alt = frame.getAttribute("data-caption") || "";
+          lbCap.textContent = frame.getAttribute("data-caption") || "";
+          lb.classList.add("open");
+        });
+      });
+      lbClose.addEventListener("click", closeLightbox);
+      lb.addEventListener("click", (e) => { if (e.target === lb) closeLightbox(); });
+      document.addEventListener("keydown", (e) => { if (e.key === "Escape" && lb.classList.contains("open")) closeLightbox(); });
+
+      // 左侧目录滚动高亮
+      const tocLinks = Array.from(document.querySelectorAll(".toc-link"));
+      const sections = tocLinks.map((a) => document.querySelector(a.getAttribute("href"))).filter(Boolean);
+      function updateTocActive() {
+        if (!sections.length) return;
+        let current = sections[0];
+        if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 8) {
+          current = sections[sections.length - 1];
+        } else if (window.scrollY > 40) {
+          for (const sec of sections) {
+            if (sec.getBoundingClientRect().top <= 140) current = sec;
+          }
+        }
+        const id = "#" + current.id;
+        tocLinks.forEach((a) => a.classList.toggle("active", a.getAttribute("href") === id));
+      }
+      window.addEventListener("scroll", updateTocActive, { passive: true });
+      window.addEventListener("hashchange", updateTocActive);
+      updateTocActive();
+    })();
+  </script>
+</body>
+</html>

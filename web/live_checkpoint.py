@@ -34,7 +34,9 @@ def snapshot(engine):
     indices = {id(step): n for n, step in enumerate(r.ep.steps)} if r.ep else {}
     return dict(version=1, market=[engine.source, engine.symbol, engine.interval],
                 frame=frame.to_dict('list'), cursor=int(frame.time.iloc[-1]),
-                order_window=engine._order_window, last_action=engine._last_action_time,
+                order_window=engine._order_window,
+                intrabar_fill=getattr(engine, '_intrabar_fill', None),
+                last_action=engine._last_action_time,
                 ai={k: getattr(engine.ai, k) for k in ('around_time', 'last_cycle', 'usage')},
                 runner={k: getattr(r, k) for k in FIELDS}, costs=asdict(r.costs),
                 plan=asdict(r.plan), state=asdict(r.state), ep=asdict(r.ep) if r.ep else None,
@@ -90,6 +92,7 @@ def restore(engine, path, fresh):
         engine.ai.last_trace = next((s['extra']['trace'] for s in reversed(r.ep.steps)
                                      if (s.get('extra') or {}).get('trace')), None)
     engine._order_window, engine._last_action_time = data['order_window'], data['last_action']
+    engine._intrabar_fill = data.get('intrabar_fill')
     engine.queue.clear()
     engine.queue.extend(range(len(old), len(merged)))
     engine._offline_end = len(merged) - 1

@@ -9,15 +9,20 @@
   const C = {
     up: col("--up"), down: col("--down"), ema: col("--ema"), res: col("--res"), sup: col("--sup"),
     entry: col("--entry"), sl: col("--sl"), tp: col("--tp"),
-    order: col("--ev-order"), fill: col("--ev-fill"), exit: col("--ev-exit"), accent: col("--accent"),
+    order: col("--ev-order"), cancel: col("--ev-cancel"), fill: col("--ev-fill"), tp1: col("--ev-tp1"), exit: col("--ev-exit"), accent: col("--accent"),
   };
   const CYCLE_COLOR = { "极速上涨": "#34f5c8", "极速下跌": "#ff5c7a", "上涨通道": "#4ade80",
                         "下跌通道": "#f87171", "震荡区间": "#a78bfa" };
   const ACT = { hold: "不动", place_stop: "挂突破单", place_limit: "挂限价单", cancel: "撤单",
-                modify: "延伸止盈", close: "平仓", filled: "成交", auto_exit: "出场" };
+                modify: "延伸止盈", close: "平仓", filled: "成交", tp1_partial: "TP1平半仓", auto_exit: "出场" };
   const EVT = { init_zone: "给出区间", rezone: "换区间", skip: "跳过" };
 
   const pad = n => String(n).padStart(2, "0");
+  const fmtCountdown = sec => {
+    const s = Math.max(0, Math.floor(sec));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+    return h > 0 ? `${pad(h)}:${pad(m)}:${pad(r)}` : `${pad(m)}:${pad(r)}`;
+  };
   const hm = t => { const d = new Date(t * 1000); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
   const mdhm = t => { const d = new Date(t * 1000); return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${hm(t)}`; };
   const fx = (v, d = 2) => (v === null || v === undefined || v === 0 || isNaN(v)) ? "—" : Number(v).toFixed(d);
@@ -53,14 +58,32 @@
   const h1e = h1.addLineSeries({ color: C.ema, lineWidth: 2, priceLineVisible: false,
                                  lastValueVisible: false, crosshairMarkerVisible: false });
 
-  // 副图：成交量柱（主周期每根的成交量，涨绿跌红）。和大周期二选一，设置里切换，默认成交量。
+  // 副图：成交量柱（主周期每根的成交量，涨绿跌红）+ 蓝色 CVD 累计主动净量曲线。和大周期二选一，默认成交量。
   const h1v = h1.addHistogramSeries({ priceFormat: { type: "volume" }, priceLineVisible: false,
                                       lastValueVisible: false });
+  const h1cvd = h1.addLineSeries({ priceScaleId: "cvd", color: "#38bdf8", lineWidth: 2,
+                                   priceLineVisible: false, lastValueVisible: false,
+                                   crosshairMarkerVisible: true });
+  h1.priceScale("cvd").applyOptions({ visible: false, scaleMargins: { top: 0.1, bottom: 0.1 } });
   let subMode = localStorage.getItem("subMode") === "htf" ? "htf" : "vol";
   let lastH1Len = 0, baseTagTxt = "", highTagTxt = "";
   let lastM15Bars = [], lastH1Bars = [], lastForming = null, lastFormingH1 = null;
+  let lastClosedCvd = 0, hasCvdData = false;
   const volBar = b => ({ time: b.time, value: b.vol ?? b.tick_volume ?? 0,
                          color: b.close >= b.open ? "rgba(46,230,182,0.55)" : "rgba(255,92,122,0.55)" });
+
+  function buildCvdSeries(bars) {
+    let acc = 0, any = false;
+    const pts = [];
+    for (const b of bars) {
+      if (b.delta != null && isFinite(b.delta)) {
+        acc += Number(b.delta);
+        any = true;
+        pts.push({ time: b.time, value: acc });
+      }
+    }
+    return { pts, end: acc, any };
+  }
 
   // 副图只放当前模式那一路数据：两路混在同一张图会撑出不同的时间轴点集，柱子就和主图错位。
   function renderSubBars() {
@@ -68,6 +91,19 @@
     const m15bars = lastForming ? lastM15Bars.concat([lastForming]) : lastM15Bars;
     const h1bars = lastFormingH1 ? lastH1Bars.concat([lastFormingH1]) : lastH1Bars;
     h1v.setData(vol ? m15bars.map(volBar) : []);
+    const closedCvd = buildCvdSeries(lastM15Bars);
+    lastClosedCvd = closedCvd.end;
+    hasCvdData = closedCvd.any || (lastForming != null && lastForming.delta != null && isFinite(lastForming.delta));
+    if (vol && hasCvdData) {
+      const pts = closedCvd.pts.slice();
+      if (lastForming && lastForming.delta != null && isFinite(lastForming.delta)) {
+        pts.push({ time: lastForming.time, value: lastClosedCvd + Number(lastForming.delta) });
+      }
+      h1cvd.setData(pts);
+    } else {
+      h1cvd.setData([]);
+    }
+    if (vol) $("h1Title").textContent = hasCvdData ? "成交量 · CVD" : "成交量";
     h1c.setData(vol ? [] : h1bars.map(b => ({ time: b.time, open: b.open, high: b.high,
                                               low: b.low, close: b.close })));
     h1e.setData(vol ? [] : h1bars.filter(b => b.ema20 != null).map(b => ({ time: b.time, value: b.ema20 })));
@@ -76,9 +112,9 @@
   function applySubMode() {
     const vol = subMode === "vol";
     h1c.applyOptions({ visible: !vol }); h1e.applyOptions({ visible: !vol });
-    h1v.applyOptions({ visible: vol });
+    h1v.applyOptions({ visible: vol }); h1cvd.applyOptions({ visible: vol });
     renderSubBars();
-    $("h1Title").textContent = vol ? "成交量" : "大方向";
+    $("h1Title").textContent = vol ? (hasCvdData ? "成交量 · CVD" : "成交量") : "大方向";
     $("highTag").textContent = vol ? baseTagTxt : highTagTxt;
     const r = vol ? m15.timeScale().getVisibleLogicalRange()
                   : (lastH1Len ? { from: lastH1Len - 120, to: lastH1Len + 8 } : null);
@@ -123,7 +159,7 @@
     if (!d || view !== current) return;
     if (d.booting) {
       if (lastMarket) {
-        [m15c, m15e, h1c, h1e, h1v].forEach(series => series.setData([]));
+        [m15c, m15e, h1c, h1e, h1v, h1cvd].forEach(series => series.setData([]));
         startMarket("");
       }
       return;
@@ -153,7 +189,12 @@
     if (d.forming) {
       m15c.update(d.forming); barTimes.add(d.forming.time);
       lastForming = d.forming;
-      if (subMode === "vol") h1v.update(volBar(d.forming));   // 正在走的这根也显示成交量
+      if (subMode === "vol") {
+        h1v.update(volBar(d.forming));   // 正在走的这根也显示成交量
+        if (hasCvdData && d.forming.delta != null && isFinite(d.forming.delta)) {
+          h1cvd.update({ time: d.forming.time, value: lastClosedCvd + Number(d.forming.delta) });
+        }
+      }
     }
     lastBarT = Math.max(lastM15T, d.forming ? d.forming.time : 0);
     if (d.forming_h1) {
@@ -167,6 +208,7 @@
     firstLoad = true;
     lastM15Len = lastM15T = lastH1Len = lastBarT = 0;
     lastM15Bars = []; lastH1Bars = []; lastForming = null; lastFormingH1 = null;
+    lastClosedCvd = 0; hasCvdData = false;
     barTimes.clear();
     setPriceLines({});
     setEvents({});
@@ -206,15 +248,18 @@
       if (st.action === "place_stop" || st.action === "place_limit")
         ev.push({ t: st.t, type: "order", side: st.side,
                   text: st.reverse_exit ? "平仓挂单" : (st.side === "buy" ? "挂多" : "挂空") });
+      else if (st.action === "cancel" && st.applied !== false)
+        ev.push({ t: st.t, type: "cancel", text: "撤单" });
       else if (st.action === "filled") ev.push({ t: st.t, type: "fill", text: "成交" });
+      else if (st.action === "tp1_partial") ev.push({ t: st.t, type: "tp1", text: "TP1半仓" });
       else if (st.action === "auto_exit") ev.push({ t: st.t, type: "exit", text: st.outcome || "出场" });
     }
     chartEvents = ev;
     const markers = ev.filter(e => barTimes.has(e.t)).map(e => ({
       time: e.t,
       position: e.type === "order" ? (e.side === "buy" ? "belowBar" : "aboveBar") : "aboveBar",
-      color: e.type === "order" ? C.order : e.type === "fill" ? C.fill : C.exit,
-      shape: e.type === "order" ? (e.side === "buy" ? "arrowUp" : "arrowDown") : e.type === "fill" ? "circle" : "square",
+      color: e.type === "order" ? C.order : e.type === "cancel" ? C.cancel : e.type === "fill" ? C.fill : e.type === "tp1" ? C.tp1 : C.exit,
+      shape: e.type === "order" ? (e.side === "buy" ? "arrowUp" : "arrowDown") : (e.type === "fill" || e.type === "cancel") ? "circle" : "square",
       text: e.text,
     })).sort((a, b) => a.time - b.time);
     const sig = JSON.stringify(markers);
@@ -266,7 +311,7 @@
     for (const e of chartEvents) {
       const x = m15.timeScale().timeToCoordinate(e.t);
       if (x === null) continue;
-      const color = e.type === "order" ? C.order : e.type === "fill" ? C.fill : C.exit;
+      const color = e.type === "order" ? C.order : e.type === "cancel" ? C.cancel : e.type === "fill" ? C.fill : e.type === "tp1" ? C.tp1 : C.exit;
       octx.strokeStyle = color; octx.globalAlpha = .55; octx.setLineDash([3, 4]); octx.lineWidth = 1;
       octx.beginPath(); octx.moveTo(x, 0); octx.lineTo(x, paneH); octx.stroke(); octx.setLineDash([]);
       octx.globalAlpha = 1;
@@ -441,6 +486,8 @@
       'baseTag', 'highTag', 'cdLabel'].forEach(id => $(id).replaceChildren());
     ['symName', 'price', 'cdNum'].forEach(id => $(id).textContent = '—');
     $('cdProg').style.strokeDashoffset = '119.4';
+    const cdBox = $('cdNum').closest('.countdown');
+    if (cdBox) cdBox.title = '距本根收盘';
     $('price').classList.remove('up', 'down'); $('toast').classList.remove('show');
     setAi({main: '切换中', sub: '正在刷新行情'});
     notifiedFeedFailure = '';
@@ -649,7 +696,11 @@
       $("tfChip").textContent = s.interval || "";
       $("hiTf").textContent = "";
       $("price").textContent = "—";
-      $("cdNum").textContent = "—";
+      $("cdNum").textContent = "--:--";
+      $("cdProg").style.strokeDashoffset = "119.4";
+      $("cdLabel").textContent = s.interval ? `${s.interval} 收盘` : "本根收盘";
+      const cdBox = $("cdNum").closest(".countdown");
+      if (cdBox) cdBox.title = s.interval ? `距本根 ${s.interval} 收盘` : "距本根收盘";
       $("aiPill").title = s.error || "正在连接行情…";
       setAi({ err: s.error || "正在连接行情…" });
       return;
@@ -707,17 +758,25 @@
                     engaged: "下一根收盘决策", planning: "准备开局" }[a.phase] || a.phase;
       setAi({ main: a.phase === "skipping" ? "AI 观望" : "AI 待命", sub });
     }
-    if (s.countdown != null) {
-      $("cdNum").textContent = `${pad(Math.floor(s.countdown / 60))}:${pad(s.countdown % 60)}`;
-      $("cdProg").style.strokeDashoffset = (119.4 * s.countdown / (s.tf_sec || 900)).toFixed(1);
+    const tfSec = s.tf_sec || 900;
+    const hasCd = s.countdown != null && isFinite(s.countdown);
+    if (hasCd) {
+      const clamped = Math.max(0, Math.min(tfSec, s.countdown));
+      $("cdNum").textContent = fmtCountdown(s.countdown);
+      $("cdProg").style.strokeDashoffset = (119.4 * clamped / tfSec).toFixed(1);
+    } else {
+      $("cdNum").textContent = "--:--";
+      $("cdProg").style.strokeDashoffset = "119.4";
     }
     baseTagTxt = (s.interval || "").toUpperCase();
     highTagTxt = (s.high_interval || "").toUpperCase();
     $("baseTag").textContent = baseTagTxt;
     $("highTag").textContent = subMode === "vol" ? baseTagTxt : highTagTxt;
-    $("cdLabel").textContent = `${s.interval || ""} 收盘`;
-    const cd = s.countdown != null ? `${pad(Math.floor(s.countdown / 60))}:${pad(s.countdown % 60)} 后收盘` : "";
-    $("streamSub").textContent = a.paused ? "已暂停" : a.busy ? `分析中 · ${a.task}` : `等待下一根 · ${cd}`;
+    $("cdLabel").textContent = s.interval ? `${s.interval} 收盘` : "本根收盘";
+    const cdBox = $("cdNum").closest(".countdown");
+    if (cdBox) cdBox.title = s.interval ? `距本根 ${s.interval} 收盘` : "距本根收盘";
+    const cd = hasCd ? `${fmtCountdown(s.countdown)} 后收盘` : "";
+    $("streamSub").textContent = a.paused ? "已暂停" : a.busy ? `分析中 · ${a.task}` : (cd ? `等待下一根 · ${cd}` : "等待下一根");
     updateAtrPts(s);
   }
 
@@ -740,8 +799,9 @@
     }
     let cls = "b-hold";
     if (a === "place_stop" || a === "place_limit") cls = st.side === "buy" ? "b-buy" : "b-sell";
-    else if (a === "filled") cls = "b-fill"; else if (a === "auto_exit") cls = "b-exit";
-    else if (a === "cancel" || a === "modify") cls = "b-order";
+    else if (a === "filled") cls = "b-fill"; else if (a === "tp1_partial") cls = "b-tp1"; else if (a === "auto_exit") cls = "b-exit";
+    else if (a === "cancel") cls = "b-cancel";
+    else if (a === "modify") cls = "b-order";
     const side = (a === "place_stop" || a === "place_limit") ? (st.side === "buy" ? " · 多" : " · 空") : "";
     const status = st.applied === false && a !== 'hold' ? ' · 未执行' : '';
     return `<span class="badge ${cls}">${st.manual ? '手动 · ' : ''}${ACT[a] || a}${side}${status}</span>`;
@@ -767,9 +827,13 @@
     const d = s.last_decision;
     if (d) {
       h += `<div class="card"><div class="card-h"><span class="card-t">DECISION · 最新决策</span>
-        <span class="muted small mono">${d.t ? mdhm(d.t + s.tf_sec) : ""}</span></div>
+        <span class="muted small mono">${d.settled_at ? mdhm(d.settled_at) : (d.t ? mdhm(d.t + s.tf_sec) : "")}</span></div>
         <div>${actBadge(d)} ${cycleChip(d.cycle)}</div>`;
-      if (d.reverse_exit && d.entry) h += `<div class="kv"><div><span>平仓触发价</span><b class="c-sl">${fx(d.entry)}</b></div>
+      if (d.action === "tp1_partial" && d.exit) h += `<div class="kv"><div><span>平半仓价</span><b class="c-tp">${fx(d.exit)}</b></div>
+        <div><span>已锁收益</span><b class="c-tp">${d.realized_R ? "+" + Number(d.realized_R).toFixed(2) + "R" : "—"}</b></div>
+        <div><span>剩余止损</span><b class="c-sl">${fx(d.sl)}</b></div>
+        <div><span>剩余 TP2</span><b class="c-tp">${fx(d.tp2)}</b></div></div>`;
+      else if (d.reverse_exit && d.entry) h += `<div class="kv"><div><span>平仓触发价</span><b class="c-sl">${fx(d.entry)}</b></div>
         <div><span>方式</span><b>${d.action === "place_stop" ? "突破触发·仅平仓" : "限价触发·仅平仓"}</b></div></div>`;
       else if (d.entry) h += `<div class="kv"><div><span>入场</span><b class="c-entry">${fx(d.entry)}</b></div>
         <div><span>止损</span><b class="c-sl">${fx(d.sl)}</b></div>
@@ -950,7 +1014,7 @@
         <div><span>每 R 风险</span><b>${fx(p.risk)}</b></div>
         <div><span>半仓</span><b>${p.half_closed ? "TP1 已平一半" : "未平"}</b></div>
         ${(o && o.side !== p.side && o.entry) ? `<div><span>反向平仓</span><b class="c-sl">${fx(o.entry)} (${o.kind === "stop" ? "突破" : "限价"})</b></div>` : ""}</div>
-        <div class="muted small">TP1 到了平一半；剩下一半用原止损扛到 TP2；触发反向挂单则直接平仓不开新仓。</div></div>`;
+        <div class="muted small">止盈止损及反向平仓触价即实时结算（不等收盘）；TP1 平一半，剩半仓用原止损扛到 TP2。</div></div>`;
     } else if (o) {
       const dist = s.price != null ? (o.entry - s.price) : null;
       h = `<div class="card"><div class="card-h"><span class="card-t">ORDER · 挂单中</span>
@@ -967,7 +1031,7 @@
   }
 
   function tlItem(st) {
-    let time = st.t ? hm(st.kind === "decision" ? st.t + S.tf_sec : st.t) : "--:--";
+    let time = st.settled_at ? hm(st.settled_at) : (st.t ? hm(st.kind === "decision" ? st.t + S.tf_sec : st.t) : "--:--");
     let line, detail = "";
     if (st.kind === "event") {
       line = `<span class="badge b-ev">${EVT[st.event] || st.event}</span>` +
@@ -976,6 +1040,7 @@
     } else {
       line = actBadge(st);
       if (st.action === "filled") line += `@ ${fx(st.filled_at)}`;
+      else if (st.action === "tp1_partial") line += `@ ${fx(st.exit)}${st.realized_R ? ` <span class="mono small c-tp">+${Number(st.realized_R).toFixed(2)}R</span>` : ""}`;
       else if (st.action === "auto_exit") line += `${esc(st.outcome || "")} @ ${fx(st.exit)}`;
       else if (st.reverse_exit && st.entry) line += `<span class="mono small">@ ${fx(st.entry)} · 仅平仓</span>`;
       else if (st.entry) line += `<span class="mono small">${fx(st.entry)} / SL ${fx(st.sl)}</span>`;
@@ -1007,9 +1072,10 @@
   function renderSummary(s) {
     const d = s.last_decision;
     if (!d) return;
-    let t = `${d.t ? hm(d.t + s.tf_sec) : ""} · ${ACT[d.action] || d.action}`;
+    let t = `${d.settled_at ? hm(d.settled_at) : (d.t ? hm(d.t + s.tf_sec) : "")} · ${ACT[d.action] || d.action}`;
     if (d.side) t += d.side === "buy" ? " 多" : " 空";
     if (d.entry) t += ` @${fx(d.entry)}`;
+    else if (d.action === "tp1_partial" && d.exit) t += ` @${fx(d.exit)}`;
     if (d.reason) t += ` · ${d.reason}`;
     $("summaryText").textContent = t;
   }
@@ -1106,7 +1172,7 @@
         <div class="set-hint">${sourceHint}</div>
         ${isBinance ? `<div class="set-row settings-actions">
           <span class="set-label">还没有注册币安账号？</span>
-          <a class="icon-btn source-control source-register" href="https://share.note.youdao.com/s/lzDejOv" target="_blank" rel="noopener noreferrer">注册币安账户</a>
+          <a class="icon-btn source-control source-register" href="/static/binance-guide/index.html" target="_blank" rel="noopener noreferrer">注册币安账户</a>
         </div>` : ""}</div>
 
       <div class="card"><div class="card-h"><span class="card-t">MARKET · 品种与周期</span></div>

@@ -1,0 +1,1340 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>香港云服务器（云电脑）使用教程 · Self-Evolving Trader</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c1320'/%3E%3Crect x='4' y='4' width='56' height='56' rx='11' fill='none' stroke='%2338bdf8' stroke-width='3'/%3E%3Cpath d='M21 43h23a9 9 0 0 0 1.4-17.9A13 13 0 0 0 20.5 28 8 8 0 0 0 21 43Z' fill='%2338bdf8'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg: #05080f;
+      --bg-grad-1: rgba(56, 189, 248, 0.10);
+      --bg-grad-2: rgba(94, 234, 212, 0.08);
+      --bg-grad-3: rgba(240, 185, 11, 0.06);
+      --panel: rgba(13, 20, 33, 0.88);
+      --panel-2: rgba(19, 29, 47, 0.78);
+      --panel-hover: rgba(25, 38, 60, 0.92);
+      --border: rgba(132, 182, 228, 0.14);
+      --border-strong: rgba(132, 182, 228, 0.28);
+      --text: #eaf0f8;
+      --text-2: #b9c7da;
+      --muted: #7f92ab;
+      --sky: #38bdf8;
+      --sky-hi: #7dd3fc;
+      --sky-soft: rgba(56, 189, 248, 0.14);
+      --sky-border: rgba(56, 189, 248, 0.38);
+      --gold: #f0b90b;
+      --gold-hi: #ffd34d;
+      --gold-soft: rgba(240, 185, 11, 0.14);
+      --gold-border: rgba(240, 185, 11, 0.38);
+      --accent: #5eead4;
+      --accent-soft: rgba(94, 234, 212, 0.12);
+      --accent-border: rgba(94, 234, 212, 0.34);
+      --ok: #2ee6b6;
+      --ok-soft: rgba(46, 230, 182, 0.12);
+      --ok-border: rgba(46, 230, 182, 0.35);
+      --warn: #fb7185;
+      --warn-soft: rgba(251, 113, 133, 0.12);
+      --warn-border: rgba(251, 113, 133, 0.38);
+      --shadow: 0 14px 40px rgba(0, 0, 0, 0.38);
+      --radius: 16px;
+      --font: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --mono: "JetBrains Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+    }
+
+    html[data-theme="light"] {
+      --bg: #f4f6fa;
+      --bg-grad-1: rgba(14, 165, 233, 0.11);
+      --bg-grad-2: rgba(13, 148, 136, 0.08);
+      --bg-grad-3: rgba(240, 185, 11, 0.08);
+      --panel: rgba(255, 255, 255, 0.94);
+      --panel-2: #f8fafd;
+      --panel-hover: #eef3fa;
+      --border: rgba(15, 23, 42, 0.10);
+      --border-strong: rgba(15, 23, 42, 0.20);
+      --text: #0f172a;
+      --text-2: #334155;
+      --muted: #64748b;
+      --sky: #0284c7;
+      --sky-hi: #0ea5e9;
+      --sky-soft: rgba(2, 132, 199, 0.10);
+      --sky-border: rgba(2, 132, 199, 0.34);
+      --gold: #d99b00;
+      --gold-hi: #f0b90b;
+      --gold-soft: rgba(240, 185, 11, 0.14);
+      --gold-border: rgba(217, 155, 0, 0.42);
+      --accent: #0d9488;
+      --accent-soft: rgba(13, 148, 136, 0.10);
+      --accent-border: rgba(13, 148, 136, 0.32);
+      --ok: #059669;
+      --ok-soft: rgba(5, 150, 105, 0.10);
+      --ok-border: rgba(5, 150, 105, 0.34);
+      --warn: #e11d48;
+      --warn-soft: rgba(225, 29, 72, 0.08);
+      --warn-border: rgba(225, 29, 72, 0.32);
+      --shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: var(--font);
+      color: var(--text);
+      background:
+        radial-gradient(960px 560px at 8% -8%, var(--bg-grad-1), transparent 62%),
+        radial-gradient(880px 540px at 94% 2%, var(--bg-grad-3), transparent 58%),
+        radial-gradient(820px 620px at 50% 108%, var(--bg-grad-2), transparent 62%),
+        var(--bg);
+      background-attachment: fixed;
+      line-height: 1.75;
+      font-size: 15px;
+      min-height: 100vh;
+    }
+
+    a { color: var(--sky); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    kbd, code {
+      font-family: var(--mono);
+      font-size: 0.9em;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: var(--panel-2);
+      border: 1px solid var(--border-strong);
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    /* ---- 顶栏 ---- */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      background: color-mix(in srgb, var(--bg) 82%, transparent);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 1140px;
+      margin: 0 auto;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+    }
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      flex: 0 0 auto;
+      background: linear-gradient(135deg, #38bdf8, #0284c7);
+      color: #031524;
+      box-shadow: 0 4px 16px rgba(56, 189, 248, 0.28);
+    }
+    .brand-icon svg { width: 20px; height: 20px; }
+    .brand-title {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .offline-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ok);
+      background: var(--ok-soft);
+      border: 1px solid var(--ok-border);
+      white-space: nowrap;
+    }
+    .offline-pill::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--ok);
+    }
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 0 0 auto;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border-radius: 9px;
+      border: 1px solid var(--border-strong);
+      background: var(--panel-2);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+      transition: background 0.16s, border-color 0.16s, transform 0.12s, box-shadow 0.16s;
+      white-space: nowrap;
+    }
+    .btn:hover {
+      text-decoration: none;
+      background: var(--panel-hover);
+      border-color: var(--sky-border);
+    }
+    .btn:active { transform: translateY(1px); }
+    .btn-primary {
+      background: var(--sky);
+      color: #031524;
+      border-color: var(--sky-hi);
+      font-weight: 700;
+      box-shadow: 0 6px 20px rgba(56, 189, 248, 0.24);
+    }
+    .btn-primary:hover {
+      background: var(--sky-hi);
+      color: #031524;
+      border-color: var(--sky-hi);
+      box-shadow: 0 8px 24px rgba(56, 189, 248, 0.34);
+    }
+    html[data-theme="light"] .btn-primary,
+    html[data-theme="light"] .btn-primary:hover {
+      color: #ffffff;
+    }
+    .btn-accent {
+      color: var(--accent);
+      border-color: var(--accent-border);
+      background: var(--accent-soft);
+    }
+    .btn-sm {
+      padding: 5px 10px;
+      font-size: 12.5px;
+      border-radius: 8px;
+    }
+
+    /* ---- 主布局 ---- */
+    .shell {
+      max-width: 1140px;
+      margin: 0 auto;
+      padding: 24px 20px 64px;
+      display: grid;
+      grid-template-columns: 232px minmax(0, 1fr);
+      gap: 24px;
+      align-items: start;
+    }
+
+    /* ---- 左侧导航 ---- */
+    .sidebar {
+      position: sticky;
+      top: 76px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .toc-card, .quick-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      box-shadow: var(--shadow);
+    }
+    .side-label {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 10px;
+      padding: 0 4px;
+    }
+    .toc-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .toc-link {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 7px 9px;
+      border-radius: 9px;
+      color: var(--text-2);
+      font-size: 13px;
+      font-weight: 500;
+      transition: background 0.15s, color 0.15s;
+    }
+    .toc-link:hover {
+      text-decoration: none;
+      background: var(--panel-2);
+      color: var(--text);
+    }
+    .toc-link.active {
+      background: var(--sky-soft);
+      color: var(--sky);
+      font-weight: 700;
+    }
+    .toc-num {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 700;
+      min-width: 22px;
+      height: 20px;
+      border-radius: 6px;
+      display: grid;
+      place-items: center;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .toc-link.active .toc-num {
+      background: var(--sky);
+      border-color: var(--sky);
+      color: #031524;
+    }
+    html[data-theme="light"] .toc-link.active .toc-num {
+      color: #ffffff;
+    }
+
+    .quick-cmd-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 9px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      margin-bottom: 8px;
+    }
+    .quick-cmd-row:last-child { margin-bottom: 0; }
+    .quick-cmd-name {
+      font-size: 11.5px;
+      color: var(--muted);
+      display: block;
+    }
+    .quick-cmd-val {
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--sky);
+    }
+
+    /* ---- 右侧正文 ---- */
+    .content {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      min-width: 0;
+    }
+
+    .hero {
+      background: linear-gradient(155deg, color-mix(in srgb, var(--panel) 94%, var(--sky) 6%), var(--panel));
+      border: 1px solid var(--border-strong);
+      border-radius: 20px;
+      padding: 26px 28px;
+      box-shadow: var(--shadow);
+      position: relative;
+      overflow: hidden;
+    }
+    .hero::after {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, var(--sky), var(--accent), transparent);
+      opacity: 0.9;
+    }
+    .hero-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--sky);
+      margin-bottom: 10px;
+    }
+    .hero h1 {
+      font-size: clamp(22px, 3vw, 29px);
+      line-height: 1.3;
+      letter-spacing: -0.01em;
+      margin-bottom: 10px;
+    }
+    .hero-sub {
+      color: var(--text-2);
+      font-size: 14.5px;
+      max-width: 68ch;
+      margin-bottom: 18px;
+    }
+
+    .cta-panel {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 15px 18px;
+      border-radius: 13px;
+      background: linear-gradient(135deg, var(--sky-soft), var(--panel-2));
+      border: 1px solid var(--sky-border);
+      margin-bottom: 18px;
+    }
+    .cta-info {
+      min-width: 0;
+      flex: 1 1 260px;
+    }
+    .cta-title {
+      font-size: 14.5px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 3px;
+    }
+    .url-text {
+      font-family: var(--mono);
+      font-size: 12.5px;
+      color: var(--muted);
+      word-break: break-all;
+    }
+    .cta-btns {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .flow-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .flow-item {
+      padding: 10px 12px;
+      border-radius: 11px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .flow-item small {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--sky);
+      font-weight: 700;
+    }
+    .flow-item b {
+      font-size: 13px;
+      color: var(--text);
+    }
+
+    /* ---- 步骤卡片 ---- */
+    .step-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px 26px;
+      box-shadow: var(--shadow);
+      scroll-margin-top: 78px;
+    }
+    .step-head {
+      display: flex;
+      align-items: center;
+      gap: 13px;
+      margin-bottom: 16px;
+      padding-bottom: 13px;
+      border-bottom: 1px solid var(--border);
+    }
+    .step-badge {
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 800;
+      padding: 4px 10px;
+      border-radius: 9px;
+      background: var(--sky-soft);
+      border: 1px solid var(--sky-border);
+      color: var(--sky);
+      flex: 0 0 auto;
+    }
+    .step-head h2 {
+      font-size: 19px;
+      font-weight: 700;
+      line-height: 1.35;
+    }
+    .step-tag {
+      margin-left: auto;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      padding: 3px 9px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .step-tag.important {
+      color: var(--gold);
+      background: var(--gold-soft);
+      border-color: var(--gold-border);
+    }
+    .step-body p {
+      color: var(--text-2);
+      margin-bottom: 12px;
+    }
+    .step-body p:last-child { margin-bottom: 0; }
+    .step-body strong { color: var(--text); }
+
+    /* ---- 有序操作清单 ---- */
+    .op-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      margin: 12px 0 14px;
+    }
+    .op-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 11px;
+      padding: 10px 13px;
+      border-radius: 11px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text-2);
+      font-size: 14.5px;
+    }
+    .op-num {
+      flex: 0 0 auto;
+      width: 22px;
+      height: 22px;
+      margin-top: 2px;
+      border-radius: 50%;
+      background: var(--sky-soft);
+      border: 1px solid var(--sky-border);
+      color: var(--sky);
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 800;
+      display: grid;
+      place-items: center;
+    }
+    .op-list li > div { min-width: 0; flex: 1; }
+    .op-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* ---- 子标题 ---- */
+    .sub-block {
+      margin-top: 20px;
+      padding-top: 18px;
+      border-top: 1px dashed var(--border-strong);
+    }
+    .sub-block:first-child {
+      margin-top: 0;
+      padding-top: 0;
+      border-top: none;
+    }
+    .sub-title {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 9px;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 10px;
+    }
+    .sub-pill {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--sky-soft);
+      border: 1px solid var(--sky-border);
+      color: var(--sky);
+    }
+
+    /* ---- 套餐卡片 ---- */
+    .tier-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin: 14px 0 16px;
+    }
+    .tier-card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 14px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .tier-card.rec {
+      border-color: var(--gold-border);
+      background: linear-gradient(155deg, var(--gold-soft), var(--panel-2));
+    }
+    .tier-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .tier-name {
+      font-weight: 700;
+      font-size: 14.5px;
+      color: var(--text);
+    }
+    .tier-badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 6px;
+      background: var(--gold);
+      color: #191300;
+    }
+    .tier-badge.alt {
+      background: var(--sky-soft);
+      color: var(--sky);
+      border: 1px solid var(--sky-border);
+    }
+    .tier-price {
+      font-family: var(--mono);
+      font-size: 20px;
+      font-weight: 800;
+      color: var(--sky);
+    }
+    .tier-card.rec .tier-price { color: var(--gold); }
+    .tier-spec {
+      font-size: 12.5px;
+      color: var(--text-2);
+      line-height: 1.58;
+    }
+    .tier-fit {
+      margin-top: auto;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    /* ---- 提示条 ---- */
+    .callout {
+      padding: 13px 15px;
+      border-radius: 12px;
+      font-size: 14px;
+      margin: 12px 0;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text-2);
+    }
+    .callout-gold {
+      background: var(--gold-soft);
+      border-color: var(--gold-border);
+      color: var(--text);
+    }
+    .callout-gold strong { color: var(--gold); }
+    .callout-ok {
+      background: var(--ok-soft);
+      border-color: var(--ok-border);
+      color: var(--text);
+    }
+    .callout-ok strong { color: var(--ok); }
+    .callout-warn {
+      background: var(--warn-soft);
+      border-color: var(--warn-border);
+      color: var(--text);
+    }
+    .callout-warn strong { color: var(--warn); }
+
+    /* ---- 截图卡片 ---- */
+    .shot-card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      margin-top: 14px;
+    }
+    .shot-head {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .shot-step {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--sky);
+      background: var(--sky-soft);
+      border: 1px solid var(--sky-border);
+      padding: 1px 7px;
+      border-radius: 6px;
+      margin-right: 6px;
+    }
+    .zoom-hint {
+      font-size: 11.5px;
+      color: var(--muted);
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .shot-frame {
+      padding: 14px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      background: #f3f6fb;
+      cursor: zoom-in;
+    }
+    .shot-frame img {
+      display: block;
+      max-width: 100%;
+      max-height: 520px;
+      width: auto;
+      height: auto;
+      border-radius: 8px;
+      border: 1px solid rgba(15, 23, 42, 0.10);
+      box-shadow: 0 4px 18px rgba(15, 23, 42, 0.10);
+      transition: transform 0.18s ease;
+    }
+    .shot-frame:hover img {
+      transform: scale(1.01);
+    }
+    .shot-cap {
+      padding: 10px 14px 12px;
+      font-size: 13.5px;
+      color: var(--text-2);
+      border-top: 1px solid var(--border);
+    }
+
+    .split-rdp {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+      gap: 16px;
+      align-items: start;
+      margin-top: 14px;
+    }
+    .split-rdp .shot-card { margin-top: 0; }
+
+    /* ---- FAQ 网格 ---- */
+    .faq-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 8px;
+    }
+    .faq-item {
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+    }
+    .faq-q {
+      font-size: 14.5px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+    .faq-a {
+      font-size: 13.5px;
+      color: var(--text-2);
+      line-height: 1.65;
+    }
+
+    /* ---- 页脚 ---- */
+    .footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 12.5px;
+      padding: 10px 0 6px;
+    }
+
+    /* ---- 图片灯箱 ---- */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(3, 6, 12, 0.86);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox-inner {
+      max-width: min(1040px, 94vw);
+      max-height: 92vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    .lightbox-inner img {
+      max-width: 100%;
+      max-height: 80vh;
+      border-radius: 10px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+      background: #ffffff;
+    }
+    .lightbox-bar {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      color: #e6eef8;
+      font-size: 14px;
+    }
+
+    /* ---- Toast ---- */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 26px;
+      transform: translate(-50%, 16px);
+      z-index: 120;
+      padding: 9px 16px;
+      border-radius: 10px;
+      background: #101b2d;
+      color: #f0f6ff;
+      border: 1px solid var(--sky-border);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      font-size: 13.5px;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s, transform 0.18s;
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    /* ---- 响应式 ---- */
+    @media (max-width: 920px) {
+      .shell {
+        grid-template-columns: 1fr;
+        padding: 16px 14px 52px;
+      }
+      .sidebar { position: static; }
+      .toc-list {
+        flex-direction: row;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .toc-link {
+        padding: 5px 9px;
+        font-size: 12.5px;
+      }
+      .quick-card { display: none; }
+      .flow-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .tier-grid { grid-template-columns: 1fr; }
+      .split-rdp { grid-template-columns: 1fr; }
+      .faq-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 560px) {
+      .topbar-inner { padding: 10px 14px; }
+      .offline-pill { display: none; }
+      .hero, .step-card { padding: 18px 16px; }
+      .step-tag { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6.5 19h11a4.5 4.5 0 0 0 .8-8.93A6 6 0 0 0 6.6 8.3 4 4 0 0 0 6.5 19Z"/></svg>
+        </div>
+        <span class="brand-title">香港云服务器（云电脑）使用教程</span>
+        <span class="offline-pill">本地离线版</span>
+      </div>
+      <div class="top-actions">
+        <button type="button" class="btn btn-sm" id="themeToggle" title="切换深色 / 浅色阅读主题">切换浅色</button>
+        <a class="btn btn-sm btn-accent" id="backHome" href="/">返回看盘</a>
+      </div>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="sidebar" aria-label="目录与快捷复制">
+      <nav class="toc-card">
+        <div class="side-label">教程步骤</div>
+        <ul class="toc-list">
+          <li><a class="toc-link active" href="#step-1"><span class="toc-num">01</span>注册并选香港节点</a></li>
+          <li><a class="toc-link" href="#step-2"><span class="toc-num">02</span>选不限流量与套餐</a></li>
+          <li><a class="toc-link" href="#step-3"><span class="toc-num">03</span>选 Windows 并开通</a></li>
+          <li><a class="toc-link" href="#step-4"><span class="toc-num">04</span>远程桌面详细连接</a></li>
+          <li><a class="toc-link" href="#step-5"><span class="toc-num">05</span>网页 VNC 备用直连</a></li>
+          <li><a class="toc-link" href="#step-6"><span class="toc-num">06</span>常见问题快速排查</a></li>
+        </ul>
+      </nav>
+
+      <div class="quick-card">
+        <div class="side-label">快捷复制</div>
+        <div class="quick-cmd-row">
+          <div>
+            <span class="quick-cmd-name">远程桌面命令</span>
+            <span class="quick-cmd-val">mstsc</span>
+          </div>
+          <button type="button" class="btn btn-sm" data-copy="mstsc" data-label="远程桌面命令">复制</button>
+        </div>
+        <div class="quick-cmd-row">
+          <div>
+            <span class="quick-cmd-name">默认用户名</span>
+            <span class="quick-cmd-val">Administrator</span>
+          </div>
+          <button type="button" class="btn btn-sm" data-copy="Administrator" data-label="默认用户名">复制</button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="content">
+      <!-- 总览 -->
+      <section class="hero">
+        <div class="hero-eyebrow">CLOUD SERVER GUIDE · 零基础详细图文版</div>
+        <h1>香港云服务器（云电脑）使用教程</h1>
+        <p class="hero-sub">
+          如果本地网络无法稳定获取币安实时成交、订单簿深度或期权辅助数据，可以租用一台 <strong>中国香港 Windows 云服务器</strong>（相当于一台 24 小时不关机、直连海外行情的云端电脑）。下面从选购、装系统到远程登录一步步讲清，全部图文内置本地，离线也能看。
+        </p>
+
+        <div class="cta-panel">
+          <div class="cta-info">
+            <div class="cta-title">雨云 · 云服务器购买入口（国内网络直连）</div>
+            <div class="url-text">https://www.rainyun.com/Nzc2Njg0_</div>
+          </div>
+          <div class="cta-btns">
+            <a class="btn btn-primary" href="https://www.rainyun.com/Nzc2Njg0_" target="_blank" rel="noopener noreferrer">打开云服务器链接 ↗</a>
+            <button type="button" class="btn" data-copy="https://www.rainyun.com/Nzc2Njg0_" data-label="云服务器链接">复制链接</button>
+          </div>
+        </div>
+
+        <div class="flow-strip">
+          <div class="flow-item"><small>STEP 01</small><b>选中国香港 · 极速三网</b></div>
+          <div class="flow-item"><small>STEP 02</small><b>切流量不限型选套餐</b></div>
+          <div class="flow-item"><small>STEP 03</small><b>必选 Windows 2022</b></div>
+          <div class="flow-item"><small>STEP 04-05</small><b>mstsc / VNC 连上云桌面</b></div>
+        </div>
+      </section>
+
+      <!-- 步骤 1 -->
+      <section class="step-card" id="step-1">
+        <div class="step-head">
+          <span class="step-badge">01</span>
+          <h2>注册登录雨云，选择「中国香港 · 极速三网」机房</h2>
+          <span class="step-tag">CN2 + CMI + CUG</span>
+        </div>
+        <div class="step-body">
+          <ol class="op-list">
+            <li><span class="op-num">1</span><div>点击上方「打开云服务器链接」进入雨云官网，先完成账号注册并登录。</div></li>
+            <li><span class="op-num">2</span><div>登录后台后，在页面左上角菜单依次点击 <strong>「云产品」→「购买云服务器」</strong>（对应下图上方红框位置）。</div></li>
+            <li><span class="op-num">3</span><div>在机房区域列表里找到 <strong>「中国香港🔥」</strong>（也可以点筛选栏里的 <strong>「海外」</strong> 快速定位），点击卡片展开线路选项。</div></li>
+            <li><span class="op-num">4</span><div>选中下方红框标注的 <strong>「⚡极速三网[三区] · 三网直连 (CN2+CMI+CUG) &lt;35ms」</strong>。</div></li>
+          </ol>
+
+          <div class="callout callout-ok">
+            <strong>为什么推荐香港三区？</strong>既能直接稳定拉取币安合约/订单流/期权接口，又走国内三网直连，远程桌面延迟低于 35ms，操作鼠标画面跟手不卡顿。
+          </div>
+
+          <figure class="shot-card">
+            <div class="shot-head">
+              <span><span class="shot-step">1.1</span>云产品 &gt; 购买云服务器 &gt; 中国香港 极速三网[三区]</span>
+              <span class="zoom-hint">点击放大</span>
+            </div>
+            <div class="shot-frame" data-zoom="./01_region_hk.png" data-caption="进入「云产品 > 购买云服务器」，选中中国香港「极速三网[三区]」">
+              <img src="./01_region_hk.png" alt="购买云服务器选择中国香港极速三网三区" loading="lazy" />
+            </div>
+          </figure>
+        </div>
+      </section>
+
+      <!-- 步骤 2 -->
+      <section class="step-card" id="step-2">
+        <div class="step-head">
+          <span class="step-badge">02</span>
+          <h2>切换「流量不限型」，挑选合适配置套餐</h2>
+          <span class="step-tag">支持后续升级</span>
+        </div>
+        <div class="step-body">
+          <ol class="op-list">
+            <li><span class="op-num">1</span><div>选好香港机房后，页面往下滑到 <strong>「套餐」</strong> 区域，先点选红框内的 <strong>「• 流量不限型」</strong>（避免 24 小时拉取行情和挂单热力图导致流量超额）。</div></li>
+            <li><span class="op-num">2</span><div>在下方三个 KVM 套餐中按需点选（推荐 <strong>KVM 进阶版</strong>；预算有限也可以先选 <strong>KVM 中配版</strong> 试试够不够用，不够用随时可以在控制台一键升级）。</div></li>
+            <li><span class="op-num">3</span><div><strong>先别急着点结算！</strong>选完套餐后请继续往下滑到第 3 步选择 Windows 操作系统。</div></li>
+          </ol>
+
+          <div class="tier-grid">
+            <div class="tier-card">
+              <div class="tier-top">
+                <span class="tier-name">KVM 标配版</span>
+              </div>
+              <div class="tier-price">10¥/月</div>
+              <div class="tier-spec">CPU：2 核 · 内存：2 GB<br />带宽：10 M 上传 / 50 M 下载<br />硬盘：30-2000 GB</div>
+              <div class="tier-fit">2 GB 内存跑 Windows + 浏览器会较卡，不建议选这档。</div>
+            </div>
+            <div class="tier-card">
+              <div class="tier-top">
+                <span class="tier-name">KVM 中配版</span>
+                <span class="tier-badge alt">尝鲜可选</span>
+              </div>
+              <div class="tier-price">19¥/月</div>
+              <div class="tier-spec">CPU：2 核 · 内存：4 GB<br />带宽：15 M 上传 / 50 M 下载<br />硬盘：30-2000 GB</div>
+              <div class="tier-fit">可先买这档体验够不够用，后续在后台随时补差价升级。</div>
+            </div>
+            <div class="tier-card rec">
+              <div class="tier-top">
+                <span class="tier-name">KVM 进阶版</span>
+                <span class="tier-badge">推荐</span>
+              </div>
+              <div class="tier-price">30¥/月</div>
+              <div class="tier-spec">CPU：4 核 · 内存：4 GB<br />带宽：20 M 上传 / 50 M 下载<br />硬盘：30-2000 GB</div>
+              <div class="tier-fit">4 核 4G 流畅运行 Windows 桌面、看盘服务与浏览器多开。</div>
+            </div>
+          </div>
+
+          <figure class="shot-card">
+            <div class="shot-head">
+              <span><span class="shot-step">2.1</span>先点「流量不限型」，再勾选对应套餐卡片</span>
+              <span class="zoom-hint">点击放大</span>
+            </div>
+            <div class="shot-frame" data-zoom="./02_plan_tier.png" data-caption="勾选「流量不限型」，推荐 KVM 进阶版，也可先选 KVM 中配版试用">
+              <img src="./02_plan_tier.png" alt="选择流量不限型与KVM套餐" loading="lazy" />
+            </div>
+          </figure>
+        </div>
+      </section>
+
+      <!-- 步骤 3 -->
+      <section class="step-card" id="step-3">
+        <div class="step-head">
+          <span class="step-badge">03</span>
+          <h2>往下滑，务必选择 Windows 操作系统并完成开通</h2>
+          <span class="step-tag important">最容易漏选</span>
+        </div>
+        <div class="step-body">
+          <div class="callout callout-gold" style="margin-top:0">
+            <strong>核心必看：</strong>选完套餐后<strong>一定要往下滑，把操作系统改成 Windows！</strong>默认一般不是 Windows，如果直接付款会装成没有图形界面的 Linux 系统。
+          </div>
+
+          <ol class="op-list">
+            <li><span class="op-num">1</span><div>向下滚动到「操作系统」区域，点击带有微软蓝窗图标的 <strong>「Windows」</strong> 卡片。</div></li>
+            <li><span class="op-num">2</span><div>展开版本下拉菜单，选择红框标出的 <strong>「Windows 2022 数据中心版」</strong>（兼容性与稳定性最佳；不要选标注“不推荐”的 Windows 2025）。</div></li>
+            <li><span class="op-num">3</span><div>核对右侧订单摘要：<strong>中国香港三区 + 流量不限型 + 中配/进阶版 + Windows 2022</strong>，确认无误后点击底部「立即购买 / 支付」完成下单。</div></li>
+            <li><span class="op-num">4</span><div><strong>等待初始化：</strong>支付完成后，系统需要约 <strong>3～5 分钟</strong> 自动安装 Windows 镜像。进入「云产品 → 云服务器 → 我的云服务器」，等状态变为绿色 <strong>「运行中」</strong> 再进行下一步连接。</div></li>
+          </ol>
+
+          <figure class="shot-card">
+            <div class="shot-head">
+              <span><span class="shot-step">3.1</span>下拉选中「Windows 2022 数据中心版」</span>
+              <span class="zoom-hint">点击放大</span>
+            </div>
+            <div class="shot-frame" data-zoom="./03_windows_os.png" data-caption="向下滚动点选 Windows，在下拉列表中选中「Windows 2022 数据中心版」">
+              <img src="./03_windows_os.png" alt="选择Windows 2022数据中心版操作系统" loading="lazy" />
+            </div>
+          </figure>
+        </div>
+      </section>
+
+      <!-- 步骤 4 -->
+      <section class="step-card" id="step-4">
+        <div class="step-head">
+          <span class="step-badge">04</span>
+          <h2>用电脑自带「远程桌面连接」登录云电脑（手把手）</h2>
+          <span class="step-tag">推荐 · 画质清晰可复制粘贴</span>
+        </div>
+        <div class="step-body">
+          <!-- 4.1 查信息 -->
+          <div class="sub-block">
+            <div class="sub-title">
+              <span class="sub-pill">4.1</span>
+              <span>先在雨云后台查看并复制 IP、用户名和密码</span>
+            </div>
+            <ol class="op-list">
+              <li><span class="op-num">1</span><div>在雨云网页进入 <strong>「云产品 → 云服务器 → 我的云服务器」</strong>，点击你刚买好的服务器进入 <strong>「管理云服务器」</strong> 页面。</div></li>
+              <li><span class="op-num">2</span><div>保持在「信息与监控」标签，往下找到左下角红框中的 <strong>「远程连接」</strong> 区域（见下方右图）：
+                <br />· <strong>公网 IP 地址</strong>：点旁边 <strong>「复制」</strong>（相当于云电脑的门牌号，例如图中 <code>64.83.47.37</code>，请以你自己的为准）。
+                <br />· <strong>远程用户名</strong>：Windows 系统固定为 <code>Administrator</code>。
+                <br />· <strong>远程密码</strong>：点旁边 <strong>「查看」</strong> 显示明文密码并复制备用。
+              </div></li>
+            </ol>
+          </div>
+
+          <!-- 4.2 开 mstsc -->
+          <div class="sub-block">
+            <div class="sub-title">
+              <span class="sub-pill">4.2</span>
+              <span>打开本地 Windows 电脑自带的远程桌面工具</span>
+              <button type="button" class="btn btn-sm btn-primary" data-copy="mstsc" data-label="命令">复制 mstsc</button>
+            </div>
+            <ol class="op-list">
+              <li><span class="op-num">1</span><div>在你的本地电脑上，同时按下键盘快捷键 <kbd>Win</kbd> + <kbd>R</kbd>（空格键左侧的微软徽标键加字母 R），左下角会弹出「运行」对话框。</div></li>
+              <li><span class="op-num">2</span><div>在「打开(O):」输入框里输入 <code>mstsc</code>，点击 <strong>「确定」</strong>（或直接按回车键），即可打开「远程桌面连接」窗口。</div></li>
+            </ol>
+          </div>
+
+          <!-- 4.3 填信息登录 -->
+          <div class="sub-block">
+            <div class="sub-title">
+              <span class="sub-pill">4.3</span>
+              <span>填入 IP、账号密码，确认证书弹窗进入桌面</span>
+            </div>
+            <ol class="op-list">
+              <li><span class="op-num">1</span><div>在「远程桌面连接」窗口的 <strong>「计算机(C):」</strong> 输入框粘贴刚才复制的 <strong>公网 IP 地址</strong>，然后点击 <strong>「连接」</strong>。（如果想下次免输密码，可先点左下角 <strong>「显示选项」</strong>，在「用户名」栏填 <code>Administrator</code> 并勾选「允许我保存凭据」。）</div></li>
+              <li><span class="op-num">2</span><div>弹出「输入你的凭据」窗口时：如果默认用户名不是 <code>Administrator</code>，先点击 <strong>「更多选择 → 使用其他账户」</strong>；用户名填 <code>Administrator</code>，密码框粘贴刚才复制的 <strong>远程密码</strong>，勾选「记住我」后点 <strong>「确定」</strong>。</div></li>
+              <li><span class="op-num">3</span><div>首次连接会弹出 <strong>「无法验证此远程计算机的身份」</strong> 证书警告窗——这是正常的，勾选底部 <strong>「不再询问我是否连接到此计算机」</strong> 后点击 <strong>「是(Y)」</strong>，等待几秒钟就能看到云电脑的 Windows 桌面了。</div></li>
+            </ol>
+
+            <div class="split-rdp">
+              <figure class="shot-card">
+                <div class="shot-head">
+                  <span><span class="shot-step">图 4.1</span>Win + R 输入 mstsc 回车</span>
+                  <span class="zoom-hint">点击放大</span>
+                </div>
+                <div class="shot-frame" data-zoom="./04_win_mstsc.png" data-caption="按下 Win + R 打开「运行」，输入 mstsc 点击确定">
+                  <img src="./04_win_mstsc.png" alt="Windows运行对话框输入mstsc" loading="lazy" />
+                </div>
+                <figcaption class="shot-cap">输入 <code>mstsc</code> 并回车，打开 Windows 自带的「远程桌面连接」。</figcaption>
+              </figure>
+
+              <figure class="shot-card">
+                <div class="shot-head">
+                  <span><span class="shot-step">图 4.2</span>后台复制公网 IP、用户名与密码</span>
+                  <span class="zoom-hint">点击放大</span>
+                </div>
+                <div class="shot-frame" data-zoom="./05_rdp_info.png" data-caption="在「管理云服务器 > 远程连接」复制公网 IP、用户名（Administrator）与远程密码">
+                  <img src="./05_rdp_info.png" alt="查看公网IP和远程用户名密码" loading="lazy" />
+                </div>
+                <figcaption class="shot-cap">「计算机」填这里的<strong>公网 IP 地址</strong>，账号密码对应这里的<strong>远程用户名 / 远程密码</strong>。</figcaption>
+              </figure>
+            </div>
+
+            <div class="callout callout-warn" style="margin-top:16px">
+              <strong>系统核对提醒：</strong>如果后台「远程用户名」不是 <code>Administrator</code>（例如显示 <code>root</code> 或 <code>ubuntu</code>），说明购买时选成了 Linux 系统而不是 Windows！<br />
+              <strong>补救方法：</strong>不用重新买，直接在管理页上方菜单点击 <strong>「重装系统或软件」</strong>，选择 <strong>Windows 2022 数据中心版</strong> 重装并等待 3～5 分钟即可。
+            </div>
+
+            <div class="callout">
+              <strong>Mac 电脑用户怎么连？</strong>在 Mac App Store 搜索安装微软官方免费软件 <strong>Windows App</strong>（原名 Microsoft Remote Desktop），点击右上角 <code>+</code> → Add PC，同样填入公网 IP、用户名 <code>Administrator</code> 和远程密码即可连接。
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 步骤 5 -->
+      <section class="step-card" id="step-5">
+        <div class="step-head">
+          <span class="step-badge">05</span>
+          <h2>备用连接：网页端「远程救援（VNC）」直接操控</h2>
+          <span class="step-tag">无需客户端 · 排错救急</span>
+        </div>
+        <div class="step-body">
+          <p>如果你正在用手机、平板、公司受限电脑，或者遇到 <code>mstsc</code> 暂时连不上的情况，可以直接通过浏览器连接云电脑屏幕：</p>
+
+          <ol class="op-list">
+            <li><span class="op-num">1</span><div>在雨云网页进入 <strong>「云产品 → 云服务器 → 我的云服务器 → 管理云服务器」</strong>。</div></li>
+            <li><span class="op-num">2</span><div>点击红框中左上角青色的 <strong>「远程救援(VNC) &gt;」</strong> 按钮。</div></li>
+            <li><span class="op-num">3</span><div>在弹出的下拉选项中点击 <strong>「NoVNC 模式（排错救援专用）」</strong>，浏览器会打开远程桌面窗口，输入你的远程密码解锁即可操作。</div></li>
+          </ol>
+
+          <div class="callout">
+            <strong>使用建议：</strong>NoVNC 适合临时查看或排查故障；平时长期操作仍优先用第 4 步的 <code>mstsc</code> 远程桌面，画面更清晰流畅，且支持直接在本机和云电脑之间复制粘贴文字或拖拽/粘贴文件。
+          </div>
+
+          <figure class="shot-card">
+            <div class="shot-head">
+              <span><span class="shot-step">5.1</span>点击「远程救援(VNC)」→「NoVNC 模式」</span>
+              <span class="zoom-hint">点击放大</span>
+            </div>
+            <div class="shot-frame" data-zoom="./06_web_vnc.png" data-caption="点击管理页左上角「远程救援(VNC) > NoVNC 模式」即可网页直连云电脑">
+              <img src="./06_web_vnc.png" alt="网页点击远程救援VNC连接云电脑" loading="lazy" />
+            </div>
+          </figure>
+        </div>
+      </section>
+
+      <!-- 步骤 6：常见问题 -->
+      <section class="step-card" id="step-6">
+        <div class="step-head">
+          <span class="step-badge">06</span>
+          <h2>常见问题快速排查</h2>
+          <span class="step-tag">新手避坑</span>
+        </div>
+        <div class="step-body">
+          <div class="faq-grid">
+            <div class="faq-item">
+              <div class="faq-q">1. 刚买完用 mstsc 连不上、提示超时？</div>
+              <div class="faq-a">新购服务器安装 Windows 镜像需要 <strong>3～5 分钟</strong> 初始化。先确认控制台状态为绿色「运行中」，或点击第 5 步的 <strong>NoVNC</strong> 看一下云电脑是否已经进到锁屏界面，再重新用 <code>mstsc</code> 连接。</div>
+            </div>
+            <div class="faq-item">
+              <div class="faq-q">2. 登录时提示“你的凭据不工作 / 密码错误”？</div>
+              <div class="faq-a">首先确认用户名填的是 <code>Administrator</code>（注意不是你本地电脑的微软账号），再检查复制密码时前后有没有多出空格；如果仍报错，点管理页顶部橙色 <strong>「重置密码」</strong> 按钮重置后，点「重启」生效。</div>
+            </div>
+            <div class="faq-item">
+              <div class="faq-q">3. 远程连接弹出“无法验证计算机身份”安全警告？</div>
+              <div class="faq-a">这是新服务器首次使用自签名远程桌面证书的正常提示，勾选「不再询问我是否连接到此计算机」并点 <strong>「是」</strong> 即可继续进入桌面。</div>
+            </div>
+            <div class="faq-item">
+              <div class="faq-q">4. 连上云电脑后怎么运行本项目？</div>
+              <div class="faq-a">连上 <code>mstsc</code> 后，可直接把本地项目文件夹复制（<kbd>Ctrl+C</kbd>）后粘贴（<kbd>Ctrl+V</kbd>）进云电脑，或者在云电脑里下载项目并双击 <code>start_trader.bat</code>，即可在香港网络环境下 24 小时挂机看盘。</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <footer class="footer">
+        Self-Evolving Trader 本地离线教程 · 文字与全部 6 张无水印原图均随项目保存在本地；点击外部购买链接时需联网访问。
+      </footer>
+    </main>
+  </div>
+
+  <!-- 图片放大灯箱 -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="查看大图">
+    <div class="lightbox-inner">
+      <img id="lightboxImg" src="" alt="" />
+      <div class="lightbox-bar">
+        <span id="lightboxCap"></span>
+        <button type="button" class="btn btn-sm" id="lightboxClose">关闭 (Esc)</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      const root = document.documentElement;
+      const themeBtn = document.getElementById("themeToggle");
+      const backHome = document.getElementById("backHome");
+      const toastEl = document.getElementById("toast");
+      let toastTimer = null;
+
+      if (location.protocol === "file:" && backHome) {
+        backHome.style.display = "none";
+      }
+
+      function applyTheme(theme) {
+        if (theme === "light") {
+          root.setAttribute("data-theme", "light");
+          themeBtn.textContent = "切换深色";
+        } else {
+          root.removeAttribute("data-theme");
+          themeBtn.textContent = "切换浅色";
+        }
+      }
+
+      try {
+        applyTheme(localStorage.getItem("cloud_guide_theme") || localStorage.getItem("binance_guide_theme") || "dark");
+      } catch (_) {}
+
+      themeBtn.addEventListener("click", () => {
+        const next = root.getAttribute("data-theme") === "light" ? "dark" : "light";
+        applyTheme(next);
+        try { localStorage.setItem("cloud_guide_theme", next); } catch (_) {}
+      });
+
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2000);
+      }
+
+      function copyText(text, label) {
+        const okMsg = `已复制${label ? label + "：" : ""}${text}`;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(() => showToast(okMsg)).catch(() => fallbackCopy(text, okMsg));
+        } else {
+          fallbackCopy(text, okMsg);
+        }
+      }
+
+      function fallbackCopy(text, okMsg) {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand("copy");
+          showToast(okMsg);
+        } catch (_) {
+          showToast("复制失败，请手动选中复制");
+        }
+        document.body.removeChild(ta);
+      }
+
+      document.querySelectorAll("[data-copy]").forEach((el) => {
+        el.addEventListener("click", () => {
+          copyText(el.getAttribute("data-copy"), el.getAttribute("data-label") || "");
+        });
+      });
+
+      // 灯箱放大
+      const lb = document.getElementById("lightbox");
+      const lbImg = document.getElementById("lightboxImg");
+      const lbCap = document.getElementById("lightboxCap");
+      const lbClose = document.getElementById("lightboxClose");
+
+      function closeLightbox() {
+        lb.classList.remove("open");
+        lbImg.src = "";
+      }
+
+      document.querySelectorAll("[data-zoom]").forEach((frame) => {
+        frame.addEventListener("click", () => {
+          lbImg.src = frame.getAttribute("data-zoom");
+          lbImg.alt = frame.getAttribute("data-caption") || "";
+          lbCap.textContent = frame.getAttribute("data-caption") || "";
+          lb.classList.add("open");
+        });
+      });
+      lbClose.addEventListener("click", closeLightbox);
+      lb.addEventListener("click", (e) => { if (e.target === lb) closeLightbox(); });
+      document.addEventListener("keydown", (e) => { if (e.key === "Escape" && lb.classList.contains("open")) closeLightbox(); });
+
+      // 左侧目录滚动高亮
+      const tocLinks = Array.from(document.querySelectorAll(".toc-link"));
+      const sections = tocLinks.map((a) => document.querySelector(a.getAttribute("href"))).filter(Boolean);
+      function updateTocActive() {
+        if (!sections.length) return;
+        let current = sections[0];
+        if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 8) {
+          current = sections[sections.length - 1];
+        } else if (window.scrollY > 40) {
+          for (const sec of sections) {
+            if (sec.getBoundingClientRect().top <= 140) current = sec;
+          }
+        }
+        const id = "#" + current.id;
+        tocLinks.forEach((a) => a.classList.toggle("active", a.getAttribute("href") === id));
+      }
+      window.addEventListener("scroll", updateTocActive, { passive: true });
+      window.addEventListener("hashchange", updateTocActive);
+      updateTocActive();
+    })();
+  </script>
+</body>
+</html>

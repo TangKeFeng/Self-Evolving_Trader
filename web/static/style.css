@@ -20,7 +20,9 @@
   --sl: #ff5c7a;
   --tp: #4ade80;
   --ev-order: #a78bfa;
+  --ev-cancel: #cbd5e1;
   --ev-fill: #38bdf8;
+  --ev-tp1: #4ade80;
   --ev-exit: #fbbf24;
   --warn: #fbbf24;
   --font: "DM Sans", "Microsoft YaHei", system-ui, sans-serif;
@@ -200,8 +202,8 @@ button { font: inherit; color: inherit; }
 .cd-track { fill: none; stroke: rgba(120,190,235,.14); stroke-width: 3; }
 .cd-prog { fill: none; stroke: url(#none); stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 119.4; stroke-dashoffset: 119.4; transition: stroke-dashoffset .9s linear; filter: drop-shadow(0 0 4px rgba(94,234,212,.7)); }
 .cd-text { display: flex; flex-direction: column; line-height: 1.1; }
-.cd-num { font: 700 18px var(--mono); }
-.cd-label { font-size: 10px; color: var(--muted); letter-spacing: .1em; }
+.cd-num { font: 700 18px var(--mono); white-space: nowrap; }
+.cd-label { font-size: 10px; color: var(--muted); letter-spacing: .1em; white-space: nowrap; }
 
 /* ---------------- 主区 ---------------- */
 .main { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) var(--side-w); gap: 10px; transition: grid-template-columns .3s ease; }
@@ -320,7 +322,7 @@ button { font: inherit; color: inherit; }
 
 .badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 700; border: 1px solid currentColor; background: rgba(255,255,255,.03); }
 .b-buy { color: var(--up); } .b-sell { color: var(--down); } .b-hold { color: var(--muted); }
-.b-order { color: var(--ev-order); } .b-fill { color: var(--ev-fill); } .b-exit { color: var(--ev-exit); } .b-ev { color: var(--accent); }
+.b-order { color: var(--ev-order); } .b-cancel { color: var(--ev-cancel); } .b-fill { color: var(--ev-fill); } .b-tp1 { color: var(--ev-tp1); } .b-exit { color: var(--ev-exit); } .b-ev { color: var(--accent); }
 .cyc { font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; color: #05121a; }
 
 .kv { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 10px; margin: 8px 0; }

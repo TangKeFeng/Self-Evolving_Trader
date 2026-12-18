@@ -30,6 +30,136 @@ def fmt_vol(v) -> str:
     return f"{x:.2g}"
 
 
+def fmt_signed_vol(v) -> str:
+    """带正负号的紧凑主动成交净量/CVD 格式化。"""
+    if pd.isna(v):
+        return "-"
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return "-"
+    if not math.isfinite(x):
+        return "-"
+    s = fmt_vol(abs(x))
+    if s in ("-", "0"):
+        return s
+    return f"+{s}" if x > 0 else f"-{s}"
+
+
+def delta_cvd_series(df: pd.DataFrame) -> tuple[list[float], list[float]] | tuple[None, None]:
+    """基于窗口内已有 taker_buy_volume / tick_volume 算逐根主动净量 Δ 与窗口归零累计 CVD。
+    无主动买量列或全部无效时返回 (None, None)。"""
+    if df is None or len(df) == 0:
+        return None, None
+    if "tick_volume" not in df.columns or "taker_buy_volume" not in df.columns:
+        return None, None
+    vols = pd.to_numeric(df["tick_volume"], errors="coerce").tolist()
+    buys = pd.to_numeric(df["taker_buy_volume"], errors="coerce").tolist()
+    deltas: list[float] = []
+    cvds: list[float] = []
+    acc = 0.0
+    any_valid = False
+    for v, b in zip(vols, buys):
+        if (math.isfinite(v) and math.isfinite(b) and v >= 0 and b >= 0 and b <= v):
+            d = 2.0 * b - v
+            acc += d
+            deltas.append(d)
+            cvds.append(acc)
+            any_valid = True
+        else:
+            deltas.append(math.nan)
+            cvds.append(math.nan)
+    if not any_valid:
+        return None, None
+    return deltas, cvds
+
+
+def cvd_pivots_text(df: pd.DataFrame, last_n: int | None = None) -> str:
+    """提取当前窗口内近期摆动高低点及其对应 CVD（纯客观数据，不下交易结论），
+    帮助模型在读长表时快速核对价格与 CVD 是否背离。"""
+    if df is None or len(df) < 10:
+        return ""
+    seg = df.tail(last_n) if last_n else df
+    n = len(seg)
+    if n < 10:
+        return ""
+    deltas, cvds = delta_cvd_series(seg)
+    if cvds is None:
+        return ""
+    h = pd.to_numeric(seg["high"], errors="coerce").astype(float).tolist()
+    l = pd.to_numeric(seg["low"], errors="coerce").astype(float).tolist()
+    atr = 0.0
+    if "atr" in seg.columns and seg["atr"].notna().any():
+        atr = float(seg["atr"].dropna().iloc[-1])
+    if not (math.isfinite(atr) and atr > 0):
+        ranges = [hh - ll for hh, ll in zip(h, l) if math.isfinite(hh) and math.isfinite(ll)]
+        atr = (sum(ranges) / len(ranges)) if ranges else 0.0
+    if not (math.isfinite(atr) and atr > 0):
+        return ""
+
+    thr = 1.0 * atr
+    k = 2
+    cand = []
+    for i in range(k, n - k):
+        if h[i] >= max(h[i - k:i + k + 1]):
+            cand.append((i, "H", h[i]))
+        if l[i] <= min(l[i - k:i + k + 1]):
+            cand.append((i, "L", l[i]))
+    kept: list[tuple[int, str, float]] = []
+    for i, t, p in cand:
+        if not kept:
+            kept.append((i, t, p))
+            continue
+        _, lt, lp = kept[-1]
+        if t == lt:
+            if (t == "H" and p > lp) or (t == "L" and p < lp):
+                kept[-1] = (i, t, p)
+        elif abs(p - lp) >= thr:
+            kept.append((i, t, p))
+
+    # 尾部最近 k 根尚无右侧确认，若创出更低低点或更高高点也纳入锚点，避免刚出背离时漏掉最新极值。
+    lows = [(i, p) for i, t, p in kept if t == "L"]
+    highs = [(i, p) for i, t, p in kept if t == "H"]
+    tail_start = max(0, n - k - 1)
+    tail_lo_i = min(range(tail_start, n), key=lambda i: l[i])
+    tail_hi_i = max(range(tail_start, n), key=lambda i: h[i])
+    if lows:
+        last_li, last_lp = lows[-1]
+        if tail_lo_i > last_li and (l[tail_lo_i] < last_lp or (tail_lo_i - last_li >= 4 and max(h[last_li:tail_lo_i + 1]) - l[tail_lo_i] >= thr)):
+            lows.append((tail_lo_i, l[tail_lo_i]))
+    elif n >= 10:
+        prev_lo_i = min(range(0, tail_start), key=lambda i: l[i])
+        lows = [(prev_lo_i, l[prev_lo_i]), (tail_lo_i, l[tail_lo_i])]
+    if highs:
+        last_hi, last_hp = highs[-1]
+        if tail_hi_i > last_hi and (h[tail_hi_i] > last_hp or (tail_hi_i - last_hi >= 4 and h[tail_hi_i] - min(l[last_hi:tail_hi_i + 1]) >= thr)):
+            highs.append((tail_hi_i, h[tail_hi_i]))
+    elif n >= 10:
+        prev_hi_i = max(range(0, tail_start), key=lambda i: h[i])
+        highs = [(prev_hi_i, h[prev_hi_i]), (tail_hi_i, h[tail_hi_i])]
+
+    lows = [(i, p) for i, p in lows if math.isfinite(cvds[i])][-4:]
+    highs = [(i, p) for i, p in highs if math.isfinite(cvds[i])][-4:]
+    if len(lows) < 2 and len(highs) < 2:
+        return ""
+
+    lab = lambda idx: idx - (n - 1)
+    lines = []
+    if len(lows) >= 2:
+        row = " → ".join(f"{lab(i)}低{p:.2f}(cvd {fmt_signed_vol(cvds[i])})" for i, p in lows)
+        (i1, p1), (i2, p2) = lows[-2], lows[-1]
+        if p2 < p1 and cvds[i2] > cvds[i1]:
+            row += "（最近两低：价更低而CVD更高）"
+        lines.append("近期波段低点：" + row)
+    if len(highs) >= 2:
+        row = " → ".join(f"{lab(i)}高{p:.2f}(cvd {fmt_signed_vol(cvds[i])})" for i, p in highs)
+        (i1, p1), (i2, p2) = highs[-2], highs[-1]
+        if p2 > p1 and cvds[i2] < cvds[i1]:
+            row += "（最近两高：价更高而CVD更低）"
+        lines.append("近期波段高点：" + row)
+    return "\n".join(lines)
+
+
 @functools.lru_cache(maxsize=16)
 def _read_seed(name: str) -> str:
     p = C.SEED_DIR / name
@@ -59,17 +189,22 @@ def cycle_seed(cycle: str) -> str:
     return _read_seed(f"cycle_{cycle}.txt")
 
 
-def bars_to_text(df: pd.DataFrame, last_n: int | None = None) -> str:
-    """M15 K 线转紧凑文本。隐藏时间，只给序号与 OHLC + EMA20。"""
-    return _bars_core(df, last_n)
+def bars_to_text(df: pd.DataFrame, last_n: int | None = None, *, include_flow: bool = True) -> str:
+    """M15 K 线转紧凑文本。隐藏时间，只给序号与 OHLC + EMA20 + 量（有主动买量时附净量与窗口 CVD）。"""
+    return _bars_core(df, last_n, include_flow=include_flow)
 
 
-def _bars_core(df: pd.DataFrame, last_n: int | None = None) -> str:
+def _bars_core(df: pd.DataFrame, last_n: int | None = None, *, include_flow: bool = True) -> str:
     if last_n:
         df = df.tail(last_n)
     has_ema = "ema20" in df.columns
     has_vol = "tick_volume" in df.columns
-    head = "序号 开 高 低 收" + (" ema20" if has_ema else "") + (" 量" if has_vol else "")
+    deltas, cvds = delta_cvd_series(df) if include_flow else (None, None)
+    has_flow = deltas is not None and cvds is not None
+    head = ("序号 开 高 低 收"
+            + (" ema20" if has_ema else "")
+            + (" 量" if has_vol else "")
+            + (" 净量 cvd" if has_flow else ""))
     lines = [head]
     base = len(df)
     for k, (_, r) in enumerate(df.iterrows()):
@@ -81,24 +216,27 @@ def _bars_core(df: pd.DataFrame, last_n: int | None = None) -> str:
             row += " -"                      # 前面 K 线不够算 ema20，占位，保证列对齐
         if has_vol:
             row += f" {fmt_vol(r['tick_volume'])}"
+        if has_flow:
+            row += f" {fmt_signed_vol(deltas[k])} {fmt_signed_vol(cvds[k])}"
         lines.append(row)
     return "\n".join(lines)
 
 
-def h1_text(m15_close_time: int) -> str:
+def h1_text(m15_close_time: int, *, include_flow: bool = True) -> str:
     """给 AI 看的 H1 大周期文本：只含已收盘的 H1（无未来函数），最近 N 根。"""
     h1 = D.h1_closed_before(m15_close_time, C.H1_CONTEXT_BARS)
     if len(h1) == 0:
         return ""
-    return _bars_core(h1)
+    return _bars_core(h1, include_flow=include_flow)
 
 
 # ---------- 阶段一：开局 plan ----------
 
 PLAN_SYSTEM = """你是价格行为交易分析师。下面给你两个周期的 K 线（已隐藏日期和品种）：
-大周期 H1（已收盘，定大方向）和当前周期 M15（找入场）。每根给了：序号 开 高 低 收 ema20 量。
+大周期 H1（已收盘，定大方向）和当前周期 M15（找入场）。每根给了：序号 开 高 低 收 ema20 量（若开启订单流且数据源提供，末尾会附 净量 cvd）。
 ema20 是20根指数均线（只用该根及之前的收盘价算，无未来信息）。
 量 是这根 K 线的成交量，只用来和前后几根比大小（放量/缩量），不同品种单位不同，不要看绝对数。
+净量 是主动买量减主动卖量（Δ），cvd 是当前窗口内净量的累计曲线，用于辅助观察主动买卖动能及价量背离。
 先看 H1 定大方向（多头/空头/震荡），再看 M15 的具体结构。
 价格行为里 20EMA 很重要：强趋势里价格常沿 20EMA 走、回调到 20EMA 附近；震荡里价格在 20EMA 两侧反复穿越、均线走平。
 你的任务：判断当前 M15 的市场周期，并给出上下两个关键价格（上方阻力、下方支撑）。
@@ -121,13 +259,13 @@ ema20 是20根指数均线（只用该根及之前的收盘价算，无未来信
 
 
 def build_plan_prompt(warmup: pd.DataFrame, min_gap: float = 0.0,
-                      atr: float = 0.0, extra: str = "") -> tuple[str, str]:
+                      atr: float = 0.0, extra: str = "", *, include_flow: bool = True) -> tuple[str, str]:
     base, high = C.BASE_TF_LABEL, C.HIGH_TF_LABEL
     system = (PLAN_SYSTEM.replace("H1", high).replace("M15", base)
               .replace("{MIN_TP1_ATR}", f"{C.MIN_TP1_ATR:g}")
               + "\n\n【全部参考资料（五个周期都在里面，自己判断是哪个）】\n" + all_seed())
     m15_close = int(warmup["time"].iloc[-1]) + C.BASE_TF_SEC
-    h1 = h1_text(m15_close)
+    h1 = h1_text(m15_close, include_flow=include_flow)
     parts = []
     if min_gap > 0:
         # 程序已算好最小点距，直接告诉 AI，省得它自己估 ATR。
@@ -138,16 +276,21 @@ def build_plan_prompt(warmup: pd.DataFrame, min_gap: float = 0.0,
         parts.append(f"【大周期 {high}（已收盘，定大方向；0=最新已收盘的K线）】\n" + h1)
     if extra:      # 辅助数据放在最新 K 线之前
         parts.append("【辅助数据（订单流/期权/挂单墙/成交量分布，参考，不是规则）】\n" + extra)
-    parts.append(f"【当前周期 {base}（0=最新）】\n" + bars_to_text(warmup, C.CONTEXT_BARS))
+    if include_flow:
+        pv_txt = cvd_pivots_text(warmup, C.CONTEXT_BARS)
+        if pv_txt:
+            parts.append(f"【当前周期 {base} 近期波段与 CVD 对照（序号与下方 K 线一致，参考，不是规则）】\n" + pv_txt)
+    parts.append(f"【当前周期 {base}（0=最新）】\n" + bars_to_text(warmup, C.CONTEXT_BARS, include_flow=include_flow))
     return system, "\n\n".join(parts)
 
 
 # ---------- 阶段二：逐根 decide ----------
 
 DECIDE_SYSTEM = """你是价格行为交易分析师，正在逐根 K 线做决策。日期和品种已隐藏。
-给你两个周期：大周期 H1（已收盘，定大方向）和当前周期 M15（逐根决策）。每根给了：序号 开 高 低 收 ema20 量。
+给你两个周期：大周期 H1（已收盘，定大方向）和当前周期 M15（逐根决策）。每根给了：序号 开 高 低 收 ema20 量（若开启订单流且数据源提供，末尾会附 净量 cvd）。
 ema20 是20根指数均线（只用该根及之前的收盘价算，无未来信息）。
 量 是这根 K 线的成交量，只用来和前后几根比大小（放量/缩量），不同品种单位不同，不要看绝对数。
+净量（Δ=主动买量−主动卖量）和 cvd（当前窗口内净量累计值）用于辅助观察主动买卖动能与 CVD 背离，不同品种绝对单位不同，只看同窗口内高低点相对变化和斜率。
 先用 H1 看大方向，再在 M15 上顺大方向找入场；结合 20EMA 看（收盘在均线哪一侧、是否回踩均线、均线斜率）。
 价格已经碰到你标的支撑或阻力区，现在每根新 K 线你都要做一个决策。
 
@@ -163,11 +306,26 @@ ema20 是20根指数均线（只用该根及之前的收盘价算，无未来信
 - 震荡区间：区间内部尽量别追突破单；只有当边界清晰、阻力/支撑防守有效且不易被突破时，才在区间下沿用限价单接多、上沿接空。如果你判断当前震荡区间容易被突破（容易打止损）——例如边界已被反复测试、价格贴边蓄力不回落、高低点单边挤压逼近边界、强趋势棒饱满收在边界缺少长影线拒绝、或大周期 H1 强单边顺推该边界——就不要挂限价单，改为 hold 观望，或等真突破确认/回踩后再用突破单（place_stop）顺势做。
 - 若下方参考资料里的挂单习惯与以上开仓偏好冲突，以以上偏好为准；如果你破例在趋势里用限价单，或在震荡里挂限价单，必须在 reason 里说明原因（为何不用突破单 / 为何判断边界不易被突破）。
 
+CVD 背离自主判断参考（仅当下方 K 线提供 净量/cvd 时结合价格行为自主判断，不是死规则）：
+- 看涨底背离：价格创阶段新低（含下影线）但对应 cvd 未同步创新低、反而抬高或净量明显转正，往往说明下方卖压衰竭、存在被动买盘承接。此环境下慎继续顺旧跌势挂空或追空；若当前已有未成交空单且出现止跌或反抽迹象，应优先评估 cancel 撤掉空单。
+- 看跌顶背离：价格创阶段新高（含上影线）但对应 cvd 未同步创新高、反而回落或净量明显转负，往往说明上方买盘乏力、存在被动抛压吸收。此环境下慎追多或挂多；若当前已有未成交多单且动能转弱，应优先评估 cancel 撤单。
+- 极速单边强趋势中的短暂背离也可能继续被趋势碾压，请结合 20EMA、大周期方向与信号棒形态综合判断，并在 reason 里写清 CVD 是否有背离以及是否影响你的决策。
+
 注意：你不能主动市价平仓。有持仓时，出场靠止盈(tp1/tp2)、止损、反向平仓触发单、或到时间自动平仓。
 持仓期间若给出反向挂单（如持多单时下空单 place_stop/place_limit，或持空单时下多单），系统会自动将其转为当前持仓的反向平仓触发单：价格触及该挂单价即直接平仓结束本局，不会反手开新仓；也可以 cancel 撤掉该平仓挂单。
 成交后原止损永久锁定，不得通过 modify 移动、保本或追踪。即使历史案例做过，也不能照做。
 多单新目标必须高于该目标当前价，空单必须低于该目标当前价；TP1 不得比 TP2 更远。
 TP1 平半仓后只能延伸 TP2。没有更远且合理的结构目标就 hold，禁止拉近止盈。
+
+持仓管理纪律（严控反向平仓、延伸止盈与反复挂撤）：
+- 严控持仓反向平仓单（特别是反向限价单）：
+  1. 明确禁止用反向平仓单变相“拉近止盈”或“微利保本”。
+  2. 已平半仓（TP1 已落袋）且大周期 H1 趋势结构未反转时，默认 hold 扛原止损去博 TP2，容忍当前周期 M15 的正常两腿回调以及短时跌破/站上 M15 EMA20。
+  3. 禁止在反弹/回踩的第一道均线或小阻力/小支撑位（如 M15 EMA20）挂微利反向限价平仓单（价格重回均线顺势一侧往往是趋势恢复的起点，不是离场点）；真需要防守离场，必须等大周期 H1 结构真正破坏或关键波段高低点失守，并优先使用跌破/突破关键结构的反向突破单（place_stop），而非贴着现价的限价单。
+- 收紧 modify 延伸 TP2 的时机：
+  只有在价格顺势推进、接近原 TP2 且动能强劲时，才允许向下一个真实可达的结构位延伸 TP2；价格处于回调阶段或跌破/失守当前周期 M15 EMA20 期间，禁止盲目把 TP2 拉远（避免目标脱离结构而诱发后续恐慌提前平仓）。
+- 减少反复挂撤：
+  持仓时不要因为单根 K 线的小背离、小十字星或轻微停顿就匆忙挂平仓单，下一两根又推翻撤单；没有明确的趋势结构破坏信号时优先 hold。
 
 开仓规则（仅 place_stop / place_limit，持仓后延伸止盈不重新调整盈亏比）：
 1. 必须给 entry、sl、tp1、tp2 四个价。tp1 可以等于 tp2。
@@ -208,7 +366,7 @@ modify 时 entry 和 sl 必须填 0，只填要延伸的 tp1 或 tp2 的新价�
 
 def build_decide_prompt(ctx: pd.DataFrame, state_text: str, cycle: str,
                         cards_text: str, min_tp1_pts: float = 0.0,
-                        atr: float = 0.0, extra: str = "") -> tuple[str, str]:
+                        atr: float = 0.0, extra: str = "", *, include_flow: bool = True) -> tuple[str, str]:
     """每次把全部 seed 资料放进 system，让模型自己判周期。
     cycle 只用于选经验卡（卡仍按模型上一根报告的周期发）。"""
     base, high = C.BASE_TF_LABEL, C.HIGH_TF_LABEL
@@ -223,13 +381,17 @@ def build_decide_prompt(ctx: pd.DataFrame, state_text: str, cycle: str,
     if cards_text:
         parts.append("【历史案例：按动作相对不动的模拟净差评估，不把整局盈亏归给单步。旧例贡献未知；各步净差不可相加，也不保证重现。】\n" + cards_text)
     m15_close = int(ctx["time"].iloc[-1]) + C.BASE_TF_SEC
-    h1 = h1_text(m15_close)
+    h1 = h1_text(m15_close, include_flow=include_flow)
     if h1:
         parts.append(f"【大周期 {high}（已收盘，定大方向；0=最新已收盘的K线）】\n" + h1)
     parts.append("【当前持仓/挂单状态】\n" + state_text)
     if extra:      # 辅助数据放在最新 K 线之前，最新行情仍然在最底部（注意力最高的位置）
         parts.append("【辅助数据（订单流/期权/挂单墙/成交量分布，参考，不是规则）】\n" + extra)
-    parts.append(f"【当前周期 {base}（0=最新）】\n" + bars_to_text(ctx, C.CONTEXT_BARS))
+    if include_flow:
+        pv_txt = cvd_pivots_text(ctx, C.CONTEXT_BARS)
+        if pv_txt:
+            parts.append(f"【当前周期 {base} 近期波段与 CVD 对照（序号与下方 K 线一致，参考，不是规则）】\n" + pv_txt)
+    parts.append(f"【当前周期 {base}（0=最新）】\n" + bars_to_text(ctx, C.CONTEXT_BARS, include_flow=include_flow))
     user = "\n\n".join(parts)
     return system, user
 

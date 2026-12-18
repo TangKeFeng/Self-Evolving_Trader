@@ -16,7 +16,7 @@ from pathlib import Path
 import pandas as pd
 from . import config as C, data as D, llm
 from .card_features import features, similarity
-from .prompt import fmt_vol
+from .prompt import delta_cvd_series, fmt_signed_vol, fmt_vol
 
 _cards_lock = threading.RLock()
 
@@ -36,16 +36,20 @@ def _archive_file(cycle: str) -> Path:
 
 
 def _bars_text(df: pd.DataFrame) -> str:
-    """每根格式：开,高,低,收,ema20,量（含 EMA20 和成交量，无未来函数）。"""
+    """每根格式：开,高,低,收,ema20,量（有主动买量时附 净量,cvd，无未来函数）。"""
     out = []
     has_ema = "ema20" in df.columns
     has_vol = "tick_volume" in df.columns
-    for _, r in df.iterrows():
+    deltas, cvds = delta_cvd_series(df)
+    has_flow = deltas is not None and cvds is not None
+    for k, (_, r) in enumerate(df.iterrows()):
         row = f"{r['open']:.2f},{r['high']:.2f},{r['low']:.2f},{r['close']:.2f}"
         if has_ema:
             row += f",{r['ema20']:.2f}" if pd.notna(r["ema20"]) else ",-"
         if has_vol:
             row += f",{fmt_vol(r['tick_volume'])}"
+        if has_flow:
+            row += f",{fmt_signed_vol(deltas[k])},{fmt_signed_vol(cvds[k])}"
         out.append(row)
     return ";".join(out)
 
@@ -531,8 +535,10 @@ def pick_cards_text(cycle: str, around_time: int | None = None, market_context: 
             if struct:
                 parts.append(f"{name} 较早走势(只列关键结构):\n{_indent(struct)}")
             if raw:
-                n = len(raw.split(";"))
-                parts.append(f"{name} 最近{n}根({raw_h}): {raw}")
+                rows = raw.split(";")
+                cols = len(rows[0].split(",")) if rows else 0
+                hdr = "开,高,低,收,ema20,量,净量,cvd" if cols >= 8 else raw_h
+                parts.append(f"{name} 最近{len(rows)}根({hdr}): {raw}")
         parts.append(f"当时的想法: {c['reason']}")
         parts.append(f"当时决策: {d['action']} {d['side']} 入场{d['entry']} 止损{d['sl']} "
                      f"tp1={d['tp1']} tp2={d['tp2']}")

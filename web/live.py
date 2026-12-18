@@ -1236,18 +1236,32 @@ class LiveEngine:
         return {"ok": True, "pending": True}
 
     def _apply_switch(self):
-        if self.switch_req is None or not self._context_lock.acquire(blocking=False):
-            return
+        with self.lock:
+            if self.switch_req is None:
+                return
+            needs_context = (
+                self.instance_id == 'default'
+                or (self.runner is not None and self.runner.ep is not None)
+            )
+        has_context = False
+        if needs_context:
+            if not self._context_lock.acquire(blocking=False):
+                return
+            has_context = True
         if not self._market_lock.acquire(blocking=False):
-            self._context_lock.release()
+            if has_context:
+                self._context_lock.release()
             return
         try:
-            self._activate_context()
+            if has_context:
+                self._activate_context()
             with self.lock:
                 req = self.switch_req
-                self.switch_req = None
                 if not req:
                     return
+                if not has_context and self.runner is not None and self.runner.ep is not None:
+                    return
+                self.switch_req = None
                 if (req["source"], req["symbol"], req["interval"]) == (self.source, self.symbol, self.interval):
                     self._decision_requested |= req["analyze_now"]
                     return
@@ -1258,7 +1272,10 @@ class LiveEngine:
                 self._abandon(f"切换到 {req['source']} {req['symbol']} {req['interval']}")
                 old_heat = self.heat
                 self.source, self.symbol, self.interval = req["source"], req["symbol"], req["interval"]
-                self._activate_context()
+                if has_context:
+                    self._activate_context()
+                else:
+                    self.high_interval = C.TF_PAIR[self.interval]
                 self.tf_sec = C.TF_SECONDS[self.interval]
                 self.m15 = self.h1 = self.forming = self.forming_h1 = self.price = None
                 self.ai = None
@@ -1274,7 +1291,8 @@ class LiveEngine:
                 old_heat.set_symbol("", 0)  # 暂停旧市场的订单簿和成交量采集
         finally:
             self._market_lock.release()
-            self._context_lock.release()
+            if has_context:
+                self._context_lock.release()
 
     # ---------------- 一局结束 ----------------
     def _finalize(self, r: EpisodeRunner):
@@ -1389,7 +1407,7 @@ class LiveEngine:
                 "market": (meta.get("source"), d.get("symbol"), meta.get("interval", "15m")),
                 "outcome": d.get("outcome"), "R": d.get("result_R"),
                 "upper": d.get("upper"), "lower": d.get("lower"),
-                "steps": [_compact(s, d["episode_id"]) for s in d.get("steps", [])]}
+                "steps": _compact_steps(d.get("steps", []), d["episode_id"])}
 
     # ---------------- 给页面的数据 ----------------
     def toggle_pause(self) -> bool:
@@ -1398,6 +1416,11 @@ class LiveEngine:
 
     def state(self) -> dict:
         with self.lock:
+            req = self.switch_req
+            if req is not None and (req["source"], req["symbol"], req["interval"]) != (self.source, self.symbol, self.interval):
+                return {"booting": True, "source": req["source"], "symbol": req["symbol"],
+                        "interval": req["interval"], "error": "正在切换市场…",
+                        "connectivity_failed": False}
             if self.m15 is None:
                 return {"booting": True, "source": self.source, "symbol": self.symbol,
                         "interval": self.interval, "error": self.error,
@@ -1405,7 +1428,11 @@ class LiveEngine:
             r = self.runner
             plan = r.plan if r else None
             st = r.state if r else None
-            steps = [_compact(s, r.episode_id) for s in (r.ep.steps if r and r.ep else [])]
+            steps = _compact_steps(
+                r.ep.steps if r and r.ep else [],
+                r.episode_id if r else "",
+                active_pos=st.position if (st and r and not r.done) else None,
+            )
             if r and not r.ep and r.skip_events:
                 steps = [_compact(s, r.episode_id) for s in r.skip_events]
             market = (f"{self.source}_live", self.symbol, self.interval)
@@ -1416,7 +1443,7 @@ class LiveEngine:
                     last_dec = next((s for s in reversed(h["steps"]) if s["kind"] == "decision"), None)
                     if last_dec:
                         break
-            now = time.time()
+            now = MT5.server_now() if self.source == "mt5" else time.time()
             countdown = int(self.forming["time"] + self.tf_sec - now) if self.forming else None
             pos_v, pend_v, tent = self._view_pos_pend(st)
             ub, lb = (r.upper_band, r.lower_band) if r else (None, None)
@@ -1438,7 +1465,7 @@ class LiveEngine:
                         if self.m15 is not None and len(self.m15)
                         and pd.notna(self.m15["atr"].iloc[-1]) else None),
                 "min_tp1_atr": C.MIN_TP1_ATR,
-                "countdown": max(0, countdown) if countdown is not None else None,
+                "countdown": max(0, min(self.tf_sec, countdown)) if countdown is not None else None,
                 "tf_sec": self.tf_sec,
                 "error": '模拟局存档未成功，暂停推进并重试，请检查磁盘。' if self._save_failed else self.error,
                 "connectivity_failed": self.connectivity_failed,
@@ -1542,6 +1569,63 @@ def _pos(p, price, risk) -> dict:
         d["float_R"] = round(((price - p.entry) if p.side == "buy" else (p.entry - price)) / risk, 3)
     d["risk"] = risk
     return d
+
+
+def _tp1_step(pos: dict, eid: str, fallback_t, *, offline: bool = False) -> dict | None:
+    """构造 TP1 平半仓的前端展示步（供主图标记与时间线复用）。"""
+    tp1 = pos.get("tp1")
+    tp2 = pos.get("tp2")
+    if not tp1 or (tp2 is not None and tp2 == tp1):
+        return None
+    t = pos.get("tp1_t") or fallback_t
+    if not t:
+        return None
+    realized = round(float(pos.get("realized_R") or 0.0), 3)
+    sl = pos.get("sl")
+    settled_at = pos.get("tp1_settled_at")
+    r_txt = f"（已锁 +{realized:.2f}R）" if realized > 0 else ""
+    sl_txt = f"{float(sl):g}" if sl else "原止损"
+    tp2_txt = f"{float(tp2):g}" if tp2 else "—"
+    return {
+        "kind": "decision", "action": "tp1_partial", "side": pos.get("side"),
+        "manual": False, "applied": True, "reverse_exit": False, "offline": offline,
+        "intrabar": bool(settled_at), "settled_at": settled_at,
+        "entry": None, "sl": sl, "tp1": tp1, "tp2": tp2, "realized_R": realized,
+        "cycle": None,
+        "reason": f"触及 TP1 {float(tp1):g} 自动平半仓{r_txt}，剩半仓保留原止损 {sl_txt} 持有至 TP2 {tp2_txt}。",
+        "t": t, "ep": eid, "filled_at": None, "exit": tp1, "outcome": "TP1平半仓",
+    }
+
+
+def _compact_steps(raw_steps: list, eid: str, *, active_pos=None) -> list[dict]:
+    """压缩步列表，并在首次进入 TP1 半仓状态的位置补出 TP1 平半仓展示步。"""
+    out: list[dict] = []
+    tp1_emitted = False
+    for s in raw_steps:
+        comp = _compact(s, eid)
+        if "event" in s:
+            out.append(comp)
+            continue
+        pos = s.get("position") or {}
+        ex = s.get("extra") or {}
+        dec = s.get("decision") or {}
+        act = dec.get("action")
+        half_now = bool(pos.get("half_closed") or ex.get("half_closed"))
+        if half_now and not tp1_emitted:
+            tp1_item = _tp1_step(pos, eid, s.get("t"), offline=bool(ex.get("offline", False)))
+            if tp1_item is not None:
+                tp1_emitted = True
+                if act == "filled":
+                    out.append(comp)
+                    out.append(tp1_item)
+                    continue
+                out.append(tp1_item)
+        out.append(comp)
+    if not tp1_emitted and active_pos is not None and getattr(active_pos, "half_closed", False):
+        tp1_item = _tp1_step(dataclasses.asdict(active_pos), eid, getattr(active_pos, "tp1_t", None))
+        if tp1_item is not None:
+            out.append(tp1_item)
+    return out
 
 
 def _compact(s: dict, eid: str) -> dict:

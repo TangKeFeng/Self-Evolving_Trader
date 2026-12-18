@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Orbitron:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/style.css?v=19" />
+  <link rel="stylesheet" href="/static/style.css?v=22" />
   <script src="/static/vendor/lightweight-charts.js"></script>
 </head>
 <body>
@@ -80,7 +80,7 @@
           <span class="ai-main" id="aiMain">连接中</span>
           <span class="ai-sub" id="aiSub">—</span>
         </button>
-        <div class="countdown" title="距本根 M15 收盘">
+        <div class="countdown" title="距本根收盘">
           <svg viewBox="0 0 44 44" class="cd-ring">
             <circle cx="22" cy="22" r="19" class="cd-track" />
             <circle cx="22" cy="22" r="19" class="cd-prog" id="cdProg" />
@@ -114,7 +114,9 @@
               <span><i style="--c:var(--sl)"></i>止损</span>
               <span><i style="--c:var(--tp)"></i>止盈</span>
               <span><b class="vl" style="--c:var(--ev-order)"></b>下单</span>
+              <span><b class="vl" style="--c:var(--ev-cancel)"></b>撤单</span>
               <span><b class="vl" style="--c:var(--ev-fill)"></b>成交</span>
+              <span><b class="vl" style="--c:var(--ev-tp1)"></b>TP1半仓</span>
               <span><b class="vl" style="--c:var(--ev-exit)"></b>出场</span>
               <span class="lg-heat" id="lgHeat"><i class="heat-sw"></i>挂单热力</span>
               <span class="lg-vp" id="lgVp"><i style="--c:#a78bfa"></i>成交量分布</span>
@@ -218,7 +220,7 @@
     <p id="binanceAssistDesc">订单流、期权、挂单热力图和成交量分布目前只能从币安获取。要用这些数据辅助 AI 分析，请先切换到币安数据源，再打开所需的开关。</p>
     <p class="assist-dialog-note">切换数据源会结束当前模拟局。</p>
     <div class="assist-dialog-actions">
-      <a class="icon-btn assist-register" href="https://share.note.youdao.com/s/lzDejOv" target="_blank" rel="noopener noreferrer" autofocus>点我去注册币安</a>
+      <a class="icon-btn assist-register" href="/static/binance-guide/index.html" target="_blank" rel="noopener noreferrer" autofocus>点我去注册币安</a>
       <button type="button" class="icon-btn assist-primary" id="switchToBinance">切换数据源到币安</button>
     </div>
   </dialog>
@@ -237,7 +239,7 @@
     <p class="assist-dialog-note">切换数据源会结束当前模拟局。云服务器的可用性取决于部署地区和网络。</p>
     <div class="assist-dialog-actions">
       <button type="button" class="icon-btn assist-primary" id="fallbackToSpot" autofocus>切换回币安现货数据源</button>
-      <a class="icon-btn assist-register" id="feedCloudGuide" href="https://my.feishu.cn/wiki/FuqnwkPwdiCLhQkPloKc7r1lntg" target="_blank" rel="noopener noreferrer">使用云服务器</a>
+      <a class="icon-btn assist-register" id="feedCloudGuide" href="/static/cloud-guide/index.html" target="_blank" rel="noopener noreferrer">使用云服务器</a>
     </div>
   </dialog>
   <dialog class="assist-dialog" id="tokenGuideDialog" aria-labelledby="tokenGuideTitle">
@@ -252,6 +254,6 @@
   <div class="toast" id="toast"></div>
 
   <script src="/static/bg.js?v=1"></script>
-  <script src="/static/app.js?v=56"></script>
+  <script src="/static/app.js?v=62"></script>
 </body>
 </html>
