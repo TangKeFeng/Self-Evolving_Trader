@@ -434,6 +434,45 @@ def _do_place(payload: dict[str, Any]) -> None:
         status="submitted" if ok else "failed",
         error=None if ok else res.get("message"),
     )
+    if ok:
+        _notify_order_email_async(plan, payload, decision, res)
+
+
+def _notify_order_email_async(plan: Any, payload: dict[str, Any], decision: dict[str, Any], res: dict[str, Any]) -> None:
+    def _run() -> None:
+        try:
+            from pa_agent.config.paths import SETTINGS_JSON_PATH
+            from pa_agent.config.settings import load_settings
+            from pa_agent.notify.email_notifier import email_is_active, send_order_signal
+
+            settings = load_settings(SETTINGS_JSON_PATH)
+            if not email_is_active(settings):
+                return
+            inner = dict(decision)
+            inner["trade_confidence"] = int(inner.get("trade_confidence") or 0) or 100
+            inner["estimated_win_rate"] = "—"
+            detail = (
+                f"Self-Evolving 实盘桥接信号：{plan.direction} {plan.quantity_str} @ "
+                f"{plan.entry_price_str}，{plan.leverage}x，{plan.order_type}；"
+                f"入场 {plan.entry_price_str} 止损 {plan.stop_loss_str} "
+                f"TP1 {plan.tp1_price_str} TP2 {plan.tp2_price_str}"
+            )
+            msg = str(res.get("message") or "").strip()
+            inner["reasoning"] = detail + (f"\n{msg}" if msg else "")
+            ok = send_order_signal(
+                decision_inner=inner,
+                stage2_full={"next_cycle_prediction": {}},
+                symbol=plan.symbol,
+                timeframe=str(payload.get("interval") or ""),
+                settings=settings,
+            )
+            log_event("email_notify_result", symbol=plan.symbol, ok=ok)
+        except Exception as exc:  # noqa: BLE001
+            log_event("email_notify_error", symbol=getattr(plan, "symbol", ""), error=str(exc))
+
+    import threading
+
+    threading.Thread(target=_run, name="se-order-email", daemon=True).start()
 
 
 def _spawn_confirm(plan: Any, cfg: Any) -> bool:
