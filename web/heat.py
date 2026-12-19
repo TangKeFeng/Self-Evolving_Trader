@@ -140,6 +140,8 @@ class HeatFeed:
         with self._file_lock:
             with p.open(encoding="utf-8") as f:
                 for line in f:
+                    if len(line) > 512 * 1024:
+                        continue
                     try:
                         d = json.loads(line)
                     except ValueError:
@@ -190,17 +192,17 @@ class HeatFeed:
         if p is None or not p.exists():
             return
         cut = time.time() - HEAT_KEEP_H * 3600
+        tmp = p.with_suffix(".tmp")
         with self._file_lock:
-            keep = []
-            with p.open(encoding="utf-8") as f:
+            with p.open(encoding="utf-8") as f, tmp.open("w", encoding="utf-8") as out:
                 for line in f:
+                    if len(line) > 512 * 1024:
+                        continue
                     try:
                         if json.loads(line).get("m", 0) >= cut:
-                            keep.append(line)
+                            out.write(line)
                     except ValueError:
                         continue
-            tmp = p.with_suffix(".tmp")
-            tmp.write_text("".join(keep), encoding="utf-8")
             os.replace(tmp, p)
 
     # ---- 后台线程 ----
@@ -322,11 +324,9 @@ class HeatFeed:
             if gen != self.gen:
                 return
             b = self.bin
-        # 最外层的格子只盖了一部分（再外面的档位没返回），不要，免得量被低估
-        first = _fl(bids[-1][0], b) + 1
-        last = _fl(asks[-1][0], b) - 1
-        if last < first:
-            return
+        # 只存有挂单量的格子，避免深盘口两端价差过大时把中间几十万个空格子也写入。
+        bid_lo = _fl(bids[-1][0], b)
+        ask_hi = _fl(asks[-1][0], b)
         bid_q: dict[int, float] = defaultdict(float)
         ask_q: dict[int, float] = defaultdict(float)
         for p, q in bids:
@@ -338,13 +338,22 @@ class HeatFeed:
             if gen != self.gen:
                 return
             row = self.minutes.setdefault(minute, {})
-            for i in range(first, last + 1):
+            for cell in row.values():
+                cell[2] += 1
+            for i, q in bid_q.items():
+                if i <= bid_lo:
+                    continue
                 cell = row.get(i)
                 if cell is None:
-                    cell = row[i] = [0.0, 0.0, 0]
-                cell[0] += bid_q.get(i, 0.0)
-                cell[1] += ask_q.get(i, 0.0)
-                cell[2] += 1
+                    cell = row[i] = [0.0, 0.0, 1]
+                cell[0] += q
+            for i, q in ask_q.items():
+                if i >= ask_hi:
+                    continue
+                cell = row.get(i)
+                if cell is None:
+                    cell = row[i] = [0.0, 0.0, 1]
+                cell[1] += q
             self.last_depth = {"t": int(now), "lo": bids[-1][0], "hi": asks[-1][0]}
 
     # ---- 给页面 ----
