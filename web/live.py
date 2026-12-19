@@ -838,6 +838,9 @@ class LiveEngine:
             pa_bridge.handle_step_events(
                 self, previous_order, previous_position, previous_done, previous_half_closed
             )
+            pa_bridge.notify_exit_email_from_state(
+                self, previous_done, previous_half_closed, bar_close
+            )
         except Exception:
             _LOG.exception('pa_bridge step hook failed')
         # 按单根 K 线真实发生顺序推送：成交 → 半仓/平仓 → 修改止盈止损 → 新挂单/更新挂单

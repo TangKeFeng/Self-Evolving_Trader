@@ -475,6 +475,95 @@ def _notify_order_email_async(plan: Any, payload: dict[str, Any], decision: dict
     threading.Thread(target=_run, name="se-order-email", daemon=True).start()
 
 
+def _send_exit_email(info: dict[str, Any]) -> None:
+    try:
+        from pa_agent.config.paths import SETTINGS_JSON_PATH
+        from pa_agent.config.settings import load_settings
+        from pa_agent.notify.email_notifier import email_is_active, send_exit_signal
+
+        settings = load_settings(SETTINGS_JSON_PATH)
+        if not email_is_active(settings):
+            return
+        ok = send_exit_signal(
+            symbol=str(info.get("symbol") or ""),
+            timeframe=str(info.get("timeframe") or ""),
+            side=str(info.get("side") or ""),
+            outcome=str(info.get("outcome") or ""),
+            entry=info.get("entry"),
+            exit_price=info.get("exit_price"),
+            stop_loss=info.get("stop_loss"),
+            tp1=info.get("tp1"),
+            tp2=info.get("tp2"),
+            net_R=info.get("net_R"),
+            half_exit=bool(info.get("half_exit")),
+            half_closed_before=bool(info.get("half_closed_before")),
+            settings=settings,
+        )
+        log_event(
+            "email_exit_result", symbol=info.get("symbol"),
+            outcome=info.get("outcome"), half_exit=bool(info.get("half_exit")), ok=ok,
+        )
+    except Exception as exc:  # noqa: BLE001
+        log_event("email_exit_error", symbol=info.get("symbol"), error=str(exc))
+
+
+def notify_exit_email_from_state(
+    engine: Any, previous_done: bool, previous_half_closed: bool, bar_close: float,
+) -> None:
+    """SE 实盘引擎触发 TP1 半仓止盈或最终出场时，异步发送止盈/止损/平仓邮件。"""
+    if not _bridge_active():
+        return
+    runner = getattr(engine, "runner", None)
+    if runner is None:
+        return
+    state = getattr(runner, "state", None)
+    pos = getattr(state, "position", None) if state is not None else None
+    if pos is None:
+        return
+    ep = getattr(runner, "ep", None)
+    done = bool(getattr(runner, "done", False))
+    half_exit = False
+    outcome = ""
+    exit_px: Any = None
+    net_R: Any = None
+    half_closed_before = bool(getattr(pos, "half_closed", False))
+    if done and not previous_done and ep is not None and getattr(ep, "result_R", None) is not None:
+        outcome = str(getattr(ep, "outcome", "") or "平仓")
+        steps = getattr(ep, "steps", None) or []
+        last_step = steps[-1] if steps and isinstance(steps[-1], dict) else {}
+        last_dec = last_step.get("decision") or {}
+        last_ex = last_step.get("extra") or {}
+        if last_dec.get("action") == "auto_exit" and last_ex.get("exit") is not None:
+            exit_px = last_ex.get("exit")
+        else:
+            exit_px = bar_close
+        nr = getattr(ep, "net_R", None)
+        net_R = nr if nr is not None else getattr(ep, "result_R", None)
+    elif not done and getattr(pos, "half_closed", False) and not previous_half_closed:
+        half_exit = True
+        outcome = "TP1半仓止盈"
+        exit_px = getattr(pos, "tp1", None)
+    else:
+        return
+    info = {
+        "symbol": str(getattr(engine, "symbol", "") or ""),
+        "timeframe": str(getattr(engine, "interval", "") or ""),
+        "side": str(getattr(pos, "side", "") or ""),
+        "outcome": outcome,
+        "entry": getattr(pos, "entry", None),
+        "exit_price": exit_px,
+        "stop_loss": getattr(pos, "sl", None),
+        "tp1": getattr(pos, "tp1", None),
+        "tp2": getattr(pos, "tp2", None),
+        "net_R": net_R,
+        "half_exit": half_exit,
+        "half_closed_before": half_closed_before and not half_exit,
+    }
+    import threading
+
+    threading.Thread(target=_send_exit_email, args=(info,), name="se-exit-email", daemon=True).start()
+
+
 def _spawn_confirm(plan: Any, cfg: Any) -> bool:
     """Show PA Agent's confirmation dialog in a separate process (returns True if accepted)."""
     pa_python = PA_AGENT_ROOT / ".venv" / "Scripts" / "python.exe"
