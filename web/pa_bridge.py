@@ -40,6 +40,9 @@ _task_queue: "queue.Queue[tuple[str, dict[str, Any]]]" = queue.Queue()
 _worker: threading.Thread | None = None
 _resume_done = False
 _active_cache: tuple[float, bool] = (0.0, False)
+_EMAIL_BATCH_DELAY_S = 2.5
+_email_events: list[dict[str, Any]] = []
+_email_timer: threading.Timer | None = None
 
 
 def log_event(event: str, **data: Any) -> None:
@@ -388,7 +391,13 @@ def _do_place(payload: dict[str, Any]) -> None:
         if prev and prev.get("status") in ("entry_pending", "entry_submitting"):
             try:
                 log_event("cancel_previous_pending", trade_id=prev_tid)
-                cancel_pending_trade(cfg, prev_tid)
+                msg = cancel_pending_trade(cfg, prev_tid)
+                _notify_cancel_email_async(
+                    prev.get("plan") or {},
+                    reason="superseded_by_new_signal",
+                    message=msg,
+                    trade_id=prev_tid,
+                )
             except Exception as exc:  # noqa: BLE001
                 log_event("cancel_previous_error", trade_id=prev_tid, error=str(exc))
         elif prev and prev.get("status") == "open":
@@ -474,41 +483,108 @@ def _do_place(payload: dict[str, Any]) -> None:
             _expected[inst] = ""
 
 
+def _queue_trade_email(event: dict[str, Any]) -> None:
+    """同一波下单/撤单静默 2.5 秒后合并成一封邮件再发。"""
+    global _email_timer
+    with _lock:
+        _email_events.append(event)
+        if _email_timer is not None:
+            _email_timer.cancel()
+        timer = threading.Timer(_EMAIL_BATCH_DELAY_S, _flush_trade_emails)
+        timer.daemon = True
+        _email_timer = timer
+        timer.start()
+
+
+def _flush_trade_emails() -> None:
+    global _email_timer
+    with _lock:
+        events = list(_email_events)
+        _email_events.clear()
+        _email_timer = None
+    if not events:
+        return
+    try:
+        from pa_agent.config.paths import SETTINGS_JSON_PATH
+        from pa_agent.config.settings import load_settings
+        from pa_agent.notify.email_notifier import email_is_active, send_trade_events
+
+        settings = load_settings(SETTINGS_JSON_PATH)
+        if not email_is_active(settings):
+            return
+        ok = send_trade_events(events, settings=settings)
+        log_event(
+            "email_trade_digest_result",
+            count=len(events),
+            symbols=[str(e.get("symbol") or "") for e in events],
+            ok=ok,
+        )
+    except Exception as exc:  # noqa: BLE001
+        log_event("email_trade_digest_error", count=len(events), error=str(exc))
+
+
+def _plan_value(plan: Any, key: str, default: Any = "") -> Any:
+    if isinstance(plan, dict):
+        return plan.get(key, default)
+    return getattr(plan, key, default)
+
+
+def _trade_event(
+    *,
+    kind: str,
+    plan: Any,
+    payload: dict[str, Any] | None = None,
+    message: str = "",
+    reason: str = "",
+    trade_id: str = "",
+) -> dict[str, Any]:
+    return {
+        "kind": kind,
+        "symbol": str(_plan_value(plan, "symbol") or (payload or {}).get("symbol") or ""),
+        "timeframe": str(_plan_value(plan, "timeframe") or (payload or {}).get("interval") or ""),
+        "direction": str(_plan_value(plan, "direction") or ""),
+        "order_type": str(_plan_value(plan, "order_type") or ""),
+        "entry": _plan_value(plan, "entry_price_str", _plan_value(plan, "entry_price")),
+        "stop_loss": _plan_value(plan, "stop_loss_str", _plan_value(plan, "stop_loss")),
+        "tp1": _plan_value(plan, "tp1_price_str", _plan_value(plan, "take_profit_1")),
+        "tp2": _plan_value(plan, "tp2_price_str", _plan_value(plan, "take_profit_2")),
+        "quantity": _plan_value(plan, "quantity_str", _plan_value(plan, "quantity")),
+        "leverage": _plan_value(plan, "leverage"),
+        "message": message,
+        "reason": reason,
+        "trade_id": trade_id or str(_plan_value(plan, "trade_id") or ""),
+    }
+
+
 def _notify_order_email_async(plan: Any, payload: dict[str, Any], decision: dict[str, Any], res: dict[str, Any]) -> None:
-    def _run() -> None:
-        try:
-            from pa_agent.config.paths import SETTINGS_JSON_PATH
-            from pa_agent.config.settings import load_settings
-            from pa_agent.notify.email_notifier import email_is_active, send_order_signal
+    _queue_trade_email(
+        _trade_event(
+            kind="order",
+            plan=plan,
+            payload=payload,
+            message=str(res.get("message") or "").strip(),
+        )
+    )
 
-            settings = load_settings(SETTINGS_JSON_PATH)
-            if not email_is_active(settings):
-                return
-            inner = dict(decision)
-            inner["trade_confidence"] = int(inner.get("trade_confidence") or 0) or 100
-            inner["estimated_win_rate"] = "—"
-            detail = (
-                f"Self-Evolving 实盘桥接信号：{plan.direction} {plan.quantity_str} @ "
-                f"{plan.entry_price_str}，{plan.leverage}x，{plan.order_type}；"
-                f"入场 {plan.entry_price_str} 止损 {plan.stop_loss_str} "
-                f"TP1 {plan.tp1_price_str} TP2 {plan.tp2_price_str}"
-            )
-            msg = str(res.get("message") or "").strip()
-            inner["reasoning"] = detail + (f"\n{msg}" if msg else "")
-            ok = send_order_signal(
-                decision_inner=inner,
-                stage2_full={"next_cycle_prediction": {}},
-                symbol=plan.symbol,
-                timeframe=str(payload.get("interval") or ""),
-                settings=settings,
-            )
-            log_event("email_notify_result", symbol=plan.symbol, ok=ok)
-        except Exception as exc:  # noqa: BLE001
-            log_event("email_notify_error", symbol=getattr(plan, "symbol", ""), error=str(exc))
 
-    import threading
-
-    threading.Thread(target=_run, name="se-order-email", daemon=True).start()
+def _notify_cancel_email_async(
+    plan: Any,
+    *,
+    reason: str = "",
+    message: str = "",
+    trade_id: str = "",
+    payload: dict[str, Any] | None = None,
+) -> None:
+    _queue_trade_email(
+        _trade_event(
+            kind="cancel",
+            plan=plan,
+            payload=payload,
+            message=message,
+            reason=reason,
+            trade_id=trade_id,
+        )
+    )
 
 
 def _send_exit_email(info: dict[str, Any]) -> None:
@@ -650,6 +726,13 @@ def _do_cancel(payload: dict[str, Any]) -> None:
         msg = cancel_pending_trade(cfg, tid)
         log_event("cancel_result", inst=inst, trade_id=tid, message=msg)
         _record(inst, status="canceled")
+        _notify_cancel_email_async(
+            trade.get("plan") or {},
+            reason=str(payload.get("reason") or "pending_canceled"),
+            message=msg,
+            trade_id=tid,
+            payload=payload,
+        )
     except Exception as exc:  # noqa: BLE001
         log_event("cancel_error", inst=inst, trade_id=tid, error=str(exc))
 
