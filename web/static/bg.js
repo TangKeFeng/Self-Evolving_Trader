@@ -2,6 +2,8 @@
    参考 AlphaMaster bg.js。尊重 prefers-reduced-motion，页面隐藏时暂停。 */
 (() => {
   "use strict";
+  // 手机端不做背景粒子/公式动画，避免滚动时持续重绘造成卡顿。
+  if (window.matchMedia("(max-width: 980px)").matches) return;
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const nC = document.getElementById("neuralCanvas");
   const gC = document.getElementById("glyphCanvas");

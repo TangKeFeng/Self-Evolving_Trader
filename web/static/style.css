@@ -548,3 +548,19 @@ details.blk pre { margin: 0; padding: 10px; max-height: 420px; overflow: auto; w
   .card-h { flex-wrap: wrap; gap: 4px; }
   .assist-dialog-actions .icon-btn { flex: 1 1 100%; }
 }
+
+/* 手机端滚动性能：去掉固定背景/模糊滤镜和持续动画，避免滚动时重绘卡顿 */
+@media (max-width: 980px) {
+  .bg-layers { display: none !important; }
+  .topbar, .panel, .stream-box, .side, .watch-card, .assist-dialog, .support-dialog {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+  .bg-aurora, .bg-scan, .brand-orbit, .ai-pill.busy, .stream-box.live .eq i {
+    animation: none !important;
+  }
+  .tab-body { max-height: none; overflow: visible; }
+  .stream-pane, .reason { -webkit-overflow-scrolling: touch; }
+  .watch-list { -webkit-overflow-scrolling: touch; }
+  .tab, .icon-btn, .watch-card, .watch-pick { touch-action: manipulation; }
+}
