@@ -227,7 +227,13 @@ def handle_step_events(
     )
     fp = _fingerprint(cur_order) if is_entry_order else ""
     with _lock:
-        _expected[inst] = fp
+        if is_entry_order:
+            _expected[inst] = fp
+        elif cur_order is None and previous_order is not None and cur_pos is None:
+            # 挂单被撤销（未成交）时清空，让排队中的 place 任务判定过期。
+            _expected[inst] = ""
+        # pending -> position（盘中瞬间成交）保持 fp 不变，
+        # 否则紧接着的 place 任务会被误判为 stale，实盘订单不会发出。
 
     if cur_order != previous_order:
         if is_entry_order:
