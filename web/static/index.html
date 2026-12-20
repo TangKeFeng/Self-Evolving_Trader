@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Orbitron:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/style.css?v=25" />
+  <link rel="stylesheet" href="/static/style.css?v=26" />
   <script src="/static/vendor/lightweight-charts.js"></script>
 </head>
 <body>
@@ -206,8 +206,9 @@
       <textarea class="txt" id="marketSymbols" rows="2" autofocus required spellcheck="false" aria-describedby="marketSymbolsHint"></textarea>
       <p id="marketSymbolsHint" class="assist-dialog-note">多个品种用空格、逗号或换行分隔。</p>
       <fieldset><legend>监控周期（可多选）</legend><div id="marketIntervals"></div></fieldset>
+      <label class="watch-check" for="marketTradeEnabled"><input type="checkbox" id="marketTradeEnabled"> 接入实盘下单（不勾选仅分析/模拟，不发实盘订单）</label>
       <p id="marketEstimate" class="assist-dialog-note" role="status"></p>
-      <p class="assist-dialog-note">各路独立模拟交易，切换查看不会暂停其他市场。添加后会增加行情请求和模型用量。</p>
+      <p class="assist-dialog-note">各路独立模拟交易，切换查看不会暂停其他市场。只有勾选「接入实盘下单」的市场才会把信号发给 PA 实盘；不勾选则只分析/模拟。添加后会增加行情请求和模型用量。</p>
       <p id="marketError" role="alert"></p>
       <div class="assist-dialog-actions">
         <button class="icon-btn" type="button" id="marketCancel">取消</button>
@@ -254,6 +255,6 @@
   <div class="toast" id="toast"></div>
 
   <script src="/static/bg.js?v=1"></script>
-  <script src="/static/app.js?v=65"></script>
+  <script src="/static/app.js?v=66"></script>
 </body>
 </html>

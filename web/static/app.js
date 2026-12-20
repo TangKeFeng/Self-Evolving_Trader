@@ -523,10 +523,13 @@
       pick.setAttribute('aria-pressed', String(selected));
       const phase = m.error ? '行情异常' : m.booting ? '连接中' : m.paused ? '已暂停' : m.busy ? (m.task || '分析中') : PHASE_NAME[m.phase] || '等待中';
       const price = m.price == null ? '—' : Number(m.price).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 8 });
-      const name = `${sourceNames[m.source] || m.source} · ${m.symbol} · ${m.interval}`;
+      const name = `${sourceNames[m.source] || m.source} · ${m.symbol} · ${m.interval}${m.trade_enabled === false ? ' · 仅分析' : ''}`;
+      const tradeOff = m.trade_enabled === false;
+      const statusText = m.position ? '持仓' : m.pending ? '挂单' : tradeOff ? '仅分析' : '空仓';
+      const statusCls = m.position ? 'watch-pos' : m.pending ? 'watch-order' : tradeOff ? 'watch-off' : '';
       pick.title = `${name} · ${m.error || phase}${m.last_action ? ' · 最近：' + (ACT[m.last_action] || m.last_action) : ''}`;
       pick.innerHTML = `<span><b>${esc(m.symbol)}</b>${esc(m.interval)}</span>
-        <span><strong>${esc(price)}</strong><small class="${m.position ? 'watch-pos' : m.pending ? 'watch-order' : ''}">${m.position ? '持仓' : m.pending ? '挂单' : '空仓'}</small></span>
+        <span><strong>${esc(price)}</strong><small class="${statusCls}">${statusText}</small></span>
         <span><i class="${m.error ? 'watch-fail' : ''}">${esc(phase)}</i><small>${esc(sourceNames[m.source] || m.source)}</small></span>`;
       remove.disabled = data.markets.length <= 1;
       remove.title = remove.disabled ? '至少保留一个市场' : `移除 ${name}`;
@@ -595,13 +598,14 @@
     if (source !== 'mt5') text = text.toUpperCase();
     const symbols = [...new Set(text.split(/[\s,，]+/).filter(Boolean))];
     const intervals = [...$('marketIntervals').querySelectorAll('input:checked')].map(el => el.value);
-    return {source, symbols, intervals};
+    const trade_enabled = $('marketTradeEnabled').checked;
+    return {source, symbols, intervals, trade_enabled};
   }
   function updateEstimate() {
-    const {source, symbols, intervals} = batchValues();
+    const {source, symbols, intervals, trade_enabled} = batchValues();
     $('marketSymbols').placeholder = source === 'mt5' ? 'XAUUSD EURUSD' : source === 'tradingview' ? 'OANDA:XAUUSD, NASDAQ:AAPL' : 'BTCUSDT, ETHUSDT';
     const slots = marketData.max_markets - marketData.markets.length;
-    $('marketEstimate').textContent = `${symbols.length} 个品种 × ${intervals.length} 个周期 · 剩余 ${slots} 个名额。重复组合会跳过，添加后显示首个新市场。`;
+    $('marketEstimate').textContent = `${symbols.length} 个品种 × ${intervals.length} 个周期 · ${trade_enabled ? '接入实盘下单' : '仅分析/模拟'} · 剩余 ${slots} 个名额。重复组合会跳过，添加后显示首个新市场。`;
   }
   $('marketAdd').onclick = async () => {
     if (!activeId || !marketData || mutating) return;
@@ -616,7 +620,7 @@
       input.type = 'checkbox'; input.value = iv; input.checked = iv === cfg.interval;
       label.append(input, iv); return label;
     }));
-    $('marketSymbols').value = ''; $('marketError').textContent = '';
+    $('marketSymbols').value = ''; $('marketTradeEnabled').checked = false; $('marketError').textContent = '';
     updateEstimate(); marketDialog.showModal();
   };
   $('marketCancel').onclick = () => marketDialog.close();
@@ -624,9 +628,9 @@
   $('marketForm').oninput = () => { $('marketError').textContent = ''; updateEstimate(); };
   $('marketForm').onsubmit = e => {
     e.preventDefault();
-    const {source, symbols, intervals} = batchValues();
+    const {source, symbols, intervals, trade_enabled} = batchValues();
     if (!symbols.length || !intervals.length) { $('marketError').textContent = '请填写品种并至少选择一个周期。'; return; }
-    changeMarkets('', 'POST', { source, symbols: symbols.join(', '), intervals });
+    changeMarkets('', 'POST', { source, symbols: symbols.join(', '), intervals, trade_enabled });
   };
   let warnedStreamRun = null;
   function updateFeedDialog(s) {

@@ -109,19 +109,20 @@ class MarketManager:
             if key in keys:
                 raise ValueError('监控市场重复，请检查本地设置和存档')
             keys.add(key)
-            self.engines[mid] = self._make(mid, key, paused=row.get('paused') is True)
+            self.engines[mid] = self._make(mid, key, paused=row.get('paused') is True, trade_enabled=row.get('trade_enabled', True) is not False)
         self.active = data.get('active') if data.get('active') in self.engines else next(iter(self.engines))
         self.next_id = max(int(data.get('next_id', 1)), max(int(k[1:]) for k in self.engines) + 1)
         if first:
             self.engines['m1'].import_single_checkpoint()
         self._save()
 
-    def _make(self, mid, key, paused=False):
+    def _make(self, mid, key, paused=False, trade_enabled=True):
         source, symbol, interval = key
         e = live.LiveEngine(symbol, interval, source=source, settings_path=None, instance_id=mid)
         e.on_mt5_resolved = self._resolved
         self._apply_shared(e)
         e.paused = paused
+        e.trade_enabled = bool(trade_enabled)
         return e
 
     def _resolved(self, e, actual):
@@ -146,7 +147,7 @@ class MarketManager:
                 setattr(e, attr, self.shared[key])
 
     def _save(self):
-        rows = [dict(id=mid, paused=e.paused, **dict(zip(_FIELDS, _target(e))))
+        rows = [dict(id=mid, paused=e.paused, trade_enabled=bool(getattr(e, 'trade_enabled', True)), **dict(zip(_FIELDS, _target(e))))
                 for mid, e in self.engines.items()]
         live_checkpoint.write(self.path, dict(active=self.active, next_id=self.next_id,
                                               markets=rows, **self.shared))
@@ -203,7 +204,7 @@ class MarketManager:
                     markets.append(dict(id=mid, active=mid == self.active, source=source,
                                         symbol=symbol, interval=interval, high_interval=C.TF_PAIR[interval],
                                         price=state.get('price'), booting=switching or bool(state.get('booting')),
-                                        error=state.get('error', ''), paused=e.paused, busy=bool(ai.get('busy')),
+                                        error=state.get('error', ''), paused=e.paused, trade_enabled=bool(getattr(e, 'trade_enabled', True)), busy=bool(ai.get('busy')),
                                         task=ai.get('task', ''), phase=ai.get('phase', 'planning'),
                                         position=bool(state.get('position')), pending=bool(state.get('pending')),
                                         last_action=(state.get('last_decision') or {}).get('action', '')))
@@ -220,6 +221,9 @@ class MarketManager:
                     symbols = re.split(r'[,，\s]+', symbols.strip(' ,，\t\r\n'))
                 if not isinstance(symbols, list) or not symbols or not isinstance(intervals, list) or not intervals:
                     raise ValueError('请填写品种并选择周期')
+                trade_enabled = body.get('trade_enabled', True)
+                if not isinstance(trade_enabled, bool):
+                    raise ValueError('参数错误：trade_enabled')
                 occupied = self._occupied()
                 additions = []
                 for symbol in symbols:
@@ -244,7 +248,7 @@ class MarketManager:
                                 raise ValueError(f'行情不可用或未找到品种：{sym}') from None
             except ValueError as exc:
                 return self.list_markets(ok=False, error=str(exc))
-            new = {f'm{self.next_id + i}': self._make(f'm{self.next_id + i}', key)
+            new = {f'm{self.next_id + i}': self._make(f'm{self.next_id + i}', key, trade_enabled=trade_enabled)
                    for i, key in enumerate(additions)}
             if new:
                 previous = self.active
@@ -311,6 +315,30 @@ class MarketManager:
                 e.toggle_pause()
                 return {'ok': False, 'error': '监控设置未能存盘'}
             return {'ok': True, 'paused': paused, 'market_id': self.active}
+
+    def set_trade_enabled(self, mid, trade_enabled):
+        if not isinstance(trade_enabled, bool):
+            return self.list_markets(ok=False, error='参数错误：trade_enabled')
+        with self.lock:
+            e = self.engines.get(mid)
+            if e is None:
+                return self.list_markets(ok=False, error='监控市场不存在')
+            state = {}
+            try:
+                state = e.state()
+            except Exception:
+                state = {}
+            if state.get('position') or state.get('pending'):
+                return self.list_markets(ok=False, error='该市场当前有持仓或挂单，请先处理后再切换接入状态')
+            previous = bool(getattr(e, 'trade_enabled', True))
+            if previous != trade_enabled:
+                e.trade_enabled = trade_enabled
+                try:
+                    self._save()
+                except OSError:
+                    e.trade_enabled = previous
+                    return self.list_markets(ok=False, error='监控设置未能存盘')
+            return self.list_markets(ok=True, market_id=mid, trade_enabled=trade_enabled)
 
     def set_config(self, body, expected=None, *, switch_only=False):
         with self.lock:

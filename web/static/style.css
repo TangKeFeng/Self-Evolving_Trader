@@ -445,6 +445,7 @@ details.blk pre { margin: 0; padding: 10px; max-height: 420px; overflow: auto; w
 .watch-pick small { margin-left:auto; font:inherit; white-space:nowrap; }
 .watch-pick .watch-order { color:var(--ev-order); }
 .watch-pick .watch-pos { color:var(--accent); }
+.watch-pick .watch-off { color:#e6b800; }
 .watch-pick .watch-fail, #marketError { color:#ff8da3; }
 .watch-remove { position:absolute; inset:2px 3px auto auto; width:24px; height:24px; border:0; border-radius:6px; background:none; color:#92a4bc; cursor:pointer; }
 .watch-remove:hover:not(:disabled) { color:#ff8da3; background:#ff5c7a22; }
@@ -460,6 +461,8 @@ details.blk pre { margin: 0; padding: 10px; max-height: 420px; overflow: auto; w
 #marketIntervals label { display:flex; align-items:center; gap:4px; padding:6px; font:12px var(--mono); border:1px solid var(--border-strong); border-radius:7px; cursor:pointer; }
 #marketIntervals label:has(:checked) { color:var(--accent); border-color:var(--accent); }
 #marketIntervals input { accent-color:var(--accent); }
+.watch-dialog .watch-check { display:flex; align-items:center; gap:8px; margin:12px 0 4px; font-size:13px; cursor:pointer; }
+.watch-dialog .watch-check input { accent-color:var(--accent); width:16px; height:16px; }
 .watch-dialog .assist-dialog-note { margin:7px 0; }
 #marketError:empty { display:none; }
 .set-hint .pts { display: block; margin-top: 3px; color: var(--accent-3, #5eead4); font: 600 11px var(--mono); }

@@ -72,6 +72,13 @@ if manager is not None:
     def api_select_market(market_id: str):
         return manager.select(market_id)
 
+    @app.post('/api/markets/{market_id}/trade')
+    async def api_set_market_trade(market_id: str, req: Request):
+        body = await req.json()
+        if not isinstance(body, dict):
+            return manager.list_markets(ok=False, error='请求格式错误')
+        return await run_in_threadpool(manager.set_trade_enabled, market_id, body.get('trade_enabled'))
+
     @app.delete('/api/markets/{market_id}')
     def api_remove_market(market_id: str):
         return manager.remove(market_id)

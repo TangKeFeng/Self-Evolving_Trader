@@ -207,6 +207,8 @@ def handle_step_events(
     """Observe per-bar state transitions and enqueue real-order tasks."""
     if not _bridge_active():
         return
+    if not getattr(engine, "trade_enabled", True):
+        return
     runner = getattr(engine, "runner", None)
     if runner is None:
         return
@@ -324,6 +326,8 @@ def handle_step_events(
 def handle_finalize(engine: Any, runner: Any) -> None:
     """Safety hook: make sure any tracked real position is closed when episode ends."""
     if not _bridge_active():
+        return
+    if not getattr(engine, "trade_enabled", True):
         return
     inst = str(getattr(engine, "instance_id", "default") or "default")
     tracked = (_state.get(inst) or {})
@@ -650,6 +654,8 @@ def notify_exit_email_from_state(
 ) -> None:
     """SE 实盘引擎触发 TP1 半仓止盈或最终出场时，异步发送止盈/止损/平仓邮件。"""
     if not _bridge_active():
+        return
+    if not getattr(engine, "trade_enabled", True):
         return
     runner = getattr(engine, "runner", None)
     if runner is None:

@@ -253,6 +253,7 @@ class LiveEngine:
         self.ai: AIDecider | None = None
         self._plan_retry_index: int | None = None
         self.paused = False
+        self.trade_enabled = True
         self.ai_busy = False
         self.ai_task = ""
         self.error = ""
