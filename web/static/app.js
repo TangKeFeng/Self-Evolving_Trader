@@ -1470,7 +1470,16 @@
   });
   // 顶栏下拉与设置页同步
   async function reloadIfSettings() { if ($("tab-settings").classList.contains("active")) loadSettings(); }
-  $("sideBtn").onclick = () => $("main").classList.toggle("no-side");
+  $("sideBtn").onclick = () => {
+    const main = $("main");
+    // 手机端侧栏在主图下方：点击侧栏应滚动到侧栏，而不是在视口外切换隐藏。
+    if (window.matchMedia("(max-width: 980px)").matches) {
+      main.classList.remove("no-side");
+      $("side").scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    main.classList.toggle("no-side");
+  };
   $("h1Btn").onclick = () => $("h1Panel").classList.toggle("folded");
   $("fitBtn").onclick = () => m15.timeScale().scrollToRealTime();
   $("aiPill").onclick = async () => {
