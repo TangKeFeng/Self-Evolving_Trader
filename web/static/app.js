@@ -166,10 +166,18 @@
     }
     const market = JSON.stringify(d.market || []);
     if (d.market && market !== JSON.stringify([S.source, S.symbol, S.interval])) return;
-    if (market !== lastMarket) startMarket(market);
+    const changedMarket = market !== lastMarket;
+    if (changedMarket) {
+      startMarket(market);
+      // 切换市场时先清空所有序列和覆盖层，避免旧 BTC/ETH 数据或旧价格轴残留。
+      [m15c, m15e, h1c, h1e, h1v, h1cvd].forEach(series => series.setData([]));
+      m15c.setMarkers([]);
+      setPriceLines({});
+      setEvents({});
+    }
     const m = d.m15.map(b => ({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close }));
     const lastT = m.length ? m[m.length - 1].time : 0;
-    if (m.length !== lastM15Len || lastT !== lastM15T) {
+    if (changedMarket || m.length !== lastM15Len || lastT !== lastM15T) {
       m15c.setData(m);
       m15e.setData(d.m15.filter(b => b.ema20 != null).map(b => ({ time: b.time, value: b.ema20 })));
       lastM15Len = m.length; lastM15T = lastT;
@@ -178,7 +186,8 @@
       lastM15Bars = d.m15; lastH1Bars = d.h1;
       lastForming = d.forming || null; lastFormingH1 = d.forming_h1 || null;
       renderSubBars();
-      if (firstLoad) {
+      if (changedMarket || firstLoad) {
+        m15.priceScale("right").applyOptions({ autoScale: true });
         m15.timeScale().setVisibleLogicalRange({ from: m.length - 150, to: m.length + 14 });
         h1.timeScale().setVisibleLogicalRange(subMode === "vol"
           ? { from: m.length - 150, to: m.length + 14 }
