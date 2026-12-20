@@ -560,7 +560,8 @@ details.blk pre { margin: 0; padding: 10px; max-height: 420px; overflow: auto; w
     animation: none !important;
   }
   .tab-body { max-height: none; overflow: visible; }
-  .stream-pane, .reason { -webkit-overflow-scrolling: touch; }
+  .stream-pane, .reason, .think-txt { -webkit-overflow-scrolling: touch; }
+  .think-txt { touch-action: pan-y; }
   .watch-list { -webkit-overflow-scrolling: touch; }
   .tab, .icon-btn, .watch-card, .watch-pick { touch-action: manipulation; }
 }

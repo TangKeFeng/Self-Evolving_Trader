@@ -919,7 +919,11 @@
     pane.appendChild(el);
     const g = { id: d.id, el, think: el.querySelector(".think"), thinkTxt: el.querySelector(".think-txt"),
                 chips: el.querySelector(".ana-chips"), ana: el.querySelector(".ana"), phase: d.phase,
-                rRaw: "", cRaw: "", rShown: 0, aShown: 0, chipSig: "", done: false };
+                rRaw: "", cRaw: "", rShown: 0, aShown: 0, chipSig: "", done: false,
+                thinkAtBottom: true, thinkShown: "" };
+    g.thinkTxt.addEventListener("scroll", () => {
+      g.thinkAtBottom = g.thinkTxt.scrollHeight - g.thinkTxt.scrollTop - g.thinkTxt.clientHeight < 24;
+    }, { passive: true });
     segs.set(d.id, g);
     while (segs.size > 8) { const [k, v] = segs.entries().next().value; v.el.remove(); segs.delete(k); }
     feedSeg(g, d.reasoning || "", d.content || "");
@@ -938,9 +942,13 @@
       }
       if (g.rShown > 0) {
         g.think.style.display = "";
-        g.thinkTxt.textContent = g.rRaw.slice(Math.max(0, g.rShown - 900), g.rShown);
-        g.thinkTxt.classList.toggle("long", g.thinkTxt.scrollHeight > g.thinkTxt.clientHeight + 2);
-        g.thinkTxt.scrollTop = g.thinkTxt.scrollHeight;
+        const shownThink = g.rRaw.slice(Math.max(0, g.rShown - 900), g.rShown);
+        if (g.thinkShown !== shownThink) {
+          g.thinkShown = shownThink;
+          g.thinkTxt.textContent = shownThink;
+          g.thinkTxt.classList.toggle("long", g.thinkTxt.scrollHeight > g.thinkTxt.clientHeight + 2);
+        }
+        if (g.thinkAtBottom) g.thinkTxt.scrollTop = g.thinkTxt.scrollHeight;
       }
       const reason = partialStr(g.cRaw, "reason") ?? "";
       if (g.aShown < reason.length) g.aShown = Math.min(reason.length, g.aShown + Math.max(1, Math.ceil((reason.length - g.aShown) / 14)));
