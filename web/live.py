@@ -1413,6 +1413,21 @@ class LiveEngine:
                 "steps": _compact_steps(d.get("steps", []), d["episode_id"])}
 
     # ---------------- 给页面的数据 ----------------
+    def cancel_pending(self, reason: str = "") -> bool:
+        """桥接实盘下单失败时，撤销引擎内部尚存的挂单，避免内部脱离实盘成交。"""
+        with self._market_lock:
+            with self.lock:
+                r = self.runner
+                st = getattr(r, "state", None) if r is not None else None
+                if st is None or st.pending is None or st.position is not None:
+                    return False
+                st.pending = None
+                self._order_window = None
+                self._intrabar_fill = None
+                self._save_active()
+                _LOG.warning("内部挂单已撤销：%s %s (%s)", self.symbol, self.interval, reason)
+                return True
+
     def toggle_pause(self) -> bool:
         self.paused = not self.paused
         return self.paused

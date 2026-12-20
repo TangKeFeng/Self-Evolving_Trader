@@ -263,6 +263,13 @@ class MarketManager:
                         e.start()
             return self.list_markets(ok=True, added=len(new), skipped=len(symbols)*len(intervals)-len(new))
 
+    def cancel_pending(self, mid, reason=''):
+        with self.lock:
+            e = self.engines.get(mid)
+        if e is None:
+            return False
+        return bool(e.cancel_pending(reason))
+
     def select(self, mid):
         with self.lock:
             if mid not in self.engines:

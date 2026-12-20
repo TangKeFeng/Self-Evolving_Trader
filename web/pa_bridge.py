@@ -344,6 +344,23 @@ def handle_finalize(engine: Any, runner: Any) -> None:
 # ── tasks (single worker thread) ──────────────────────────────────────────────
 
 
+def _cancel_internal_pending(inst: str, reason: str) -> None:
+    """实盘下单被拒/失败时清掉 SE 内部挂单，防止内部成交产生幽灵仓。"""
+    try:
+        from web import server as se_server
+
+        mgr = getattr(se_server, "manager", None)
+        if mgr is not None and hasattr(mgr, "cancel_pending"):
+            ok = bool(mgr.cancel_pending(inst, reason))
+        else:
+            engine = getattr(se_server, "engine", None)
+            ok = bool(engine.cancel_pending(reason)) if engine is not None else False
+        log_event("internal_pending_cancelled" if ok else "internal_pending_cancel_skipped",
+                  inst=inst, reason=reason[:200])
+    except Exception as exc:  # noqa: BLE001
+        log_event("internal_pending_cancel_error", inst=inst, error=str(exc))
+
+
 def _do_place(payload: dict[str, Any]) -> None:
     cfg = _load_pa_cfg()
     if cfg is None or not getattr(cfg, "enabled", False):
@@ -396,10 +413,16 @@ def _do_place(payload: dict[str, Any]) -> None:
     except TradeBlocked as exc:
         log_event("blocked", symbol=payload.get("symbol"), reason=str(exc))
         _record(inst, status="blocked", error=str(exc), symbol=payload.get("symbol"))
+        _cancel_internal_pending(inst, str(exc))
+        with _lock:
+            _expected[inst] = ""
         return
     except Exception as exc:  # noqa: BLE001
         log_event("prepare_error", symbol=payload.get("symbol"), error=str(exc))
         _record(inst, status="failed", error=str(exc), symbol=payload.get("symbol"))
+        _cancel_internal_pending(inst, str(exc))
+        with _lock:
+            _expected[inst] = ""
         return
 
     if getattr(cfg, "confirm_mode", "confirm") == "confirm":
@@ -411,6 +434,9 @@ def _do_place(payload: dict[str, Any]) -> None:
                 entry=plan.entry_price,
             )
             _record(inst, status="canceled_by_user", symbol=plan.symbol)
+            _cancel_internal_pending(inst, "confirm_rejected")
+            with _lock:
+                _expected[inst] = ""
             return
 
     with _lock:
@@ -442,6 +468,10 @@ def _do_place(payload: dict[str, Any]) -> None:
     )
     if ok:
         _notify_order_email_async(plan, payload, decision, res)
+    else:
+        _cancel_internal_pending(inst, str(res.get("message") or "trade_failed"))
+        with _lock:
+            _expected[inst] = ""
 
 
 def _notify_order_email_async(plan: Any, payload: dict[str, Any], decision: dict[str, Any], res: dict[str, Any]) -> None:
