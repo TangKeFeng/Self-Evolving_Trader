@@ -512,6 +512,28 @@ def _flush_trade_emails() -> None:
         settings = load_settings(SETTINGS_JSON_PATH)
         if not email_is_active(settings):
             return
+        prices: dict[str, float | None] = {}
+        client = None
+        try:
+            from pa_agent.trading.auto_trade import make_client
+
+            cfg = _load_pa_cfg()
+            if cfg is not None:
+                client = make_client(cfg)
+        except Exception as exc:  # noqa: BLE001
+            log_event("email_price_client_error", error=str(exc))
+        for ev in events:
+            sym = str(ev.get("symbol") or "").upper()
+            if not sym or client is None:
+                continue
+            if sym not in prices:
+                try:
+                    prices[sym] = float(client.get_ticker_price(sym))
+                except Exception as exc:  # noqa: BLE001
+                    prices[sym] = None
+                    log_event("email_price_error", symbol=sym, error=str(exc))
+            if prices.get(sym) is not None:
+                ev["current_price"] = prices[sym]
         ok = send_trade_events(events, settings=settings)
         log_event(
             "email_trade_digest_result",
@@ -537,11 +559,13 @@ def _trade_event(
     message: str = "",
     reason: str = "",
     trade_id: str = "",
+    current_price: Any = None,
 ) -> dict[str, Any]:
     return {
         "kind": kind,
         "symbol": str(_plan_value(plan, "symbol") or (payload or {}).get("symbol") or ""),
         "timeframe": str(_plan_value(plan, "timeframe") or (payload or {}).get("interval") or ""),
+        "current_price": current_price,
         "direction": str(_plan_value(plan, "direction") or ""),
         "order_type": str(_plan_value(plan, "order_type") or ""),
         "entry": _plan_value(plan, "entry_price_str", _plan_value(plan, "entry_price")),
@@ -563,6 +587,7 @@ def _notify_order_email_async(plan: Any, payload: dict[str, Any], decision: dict
             plan=plan,
             payload=payload,
             message=str(res.get("message") or "").strip(),
+            current_price=res.get("market_price"),
         )
     )
 
@@ -609,6 +634,7 @@ def _send_exit_email(info: dict[str, Any]) -> None:
             net_R=info.get("net_R"),
             half_exit=bool(info.get("half_exit")),
             half_closed_before=bool(info.get("half_closed_before")),
+            current_price=info.get("current_price"),
             settings=settings,
         )
         log_event(
@@ -664,6 +690,7 @@ def notify_exit_email_from_state(
         "outcome": outcome,
         "entry": getattr(pos, "entry", None),
         "exit_price": exit_px,
+        "current_price": bar_close if bar_close else exit_px,
         "stop_loss": getattr(pos, "sl", None),
         "tp1": getattr(pos, "tp1", None),
         "tp2": getattr(pos, "tp2", None),
