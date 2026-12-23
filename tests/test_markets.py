@@ -99,6 +99,22 @@ def test_validation_and_pending_reservations(factory, monkeypatch):
     assert m.list_markets() == before
 
 
+def test_trade_enabled_toggle_allowed_with_position_or_pending(factory, monkeypatch):
+    """有对应币种持仓/挂单时也允许切换接入下单状态（只分析）。"""
+    m = factory()
+    monkeypatch.setattr(live.LiveEngine, 'state',
+                        lambda self: {'position': object(), 'pending': object()})
+    assert m.list_markets()['markets'][0]['position'] is True
+    result = m.set_trade_enabled('m1', False)
+    assert result['ok'] and result['trade_enabled'] is False
+    assert m.list_markets()['markets'][0]['trade_enabled'] is False
+    assert factory().list_markets()['markets'][0]['trade_enabled'] is False
+    result = m.set_trade_enabled('m1', True)
+    assert result['ok'] and result['trade_enabled'] is True
+    assert not m.set_trade_enabled('missing', False)['ok']
+    assert not m.set_trade_enabled('m1', 'yes')['ok']
+
+
 def test_shared_settings_do_not_leak_webhook(factory, monkeypatch):
     manager = factory()
     manager.add(batch('ETHUSDT', ['1h']))

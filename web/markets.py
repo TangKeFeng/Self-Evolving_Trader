@@ -323,13 +323,6 @@ class MarketManager:
             e = self.engines.get(mid)
             if e is None:
                 return self.list_markets(ok=False, error='监控市场不存在')
-            state = {}
-            try:
-                state = e.state()
-            except Exception:
-                state = {}
-            if state.get('position') or state.get('pending'):
-                return self.list_markets(ok=False, error='该市场当前有持仓或挂单，请先处理后再切换接入状态')
             previous = bool(getattr(e, 'trade_enabled', True))
             if previous != trade_enabled:
                 e.trade_enabled = trade_enabled
