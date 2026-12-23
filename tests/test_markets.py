@@ -115,6 +115,16 @@ def test_trade_enabled_toggle_allowed_with_position_or_pending(factory, monkeypa
     assert not m.set_trade_enabled('m1', 'yes')['ok']
 
 
+def test_same_symbol_multiple_intervals(factory):
+    """单币多周期：同一品种可分别建多路监控（如 BTCUSDT 15m + 1h + 5m）。"""
+    m = factory()   # 初始只有 BTCUSDT 15m
+    result = m.add(batch('BTCUSDT', ['5m', '15m', '1h']))
+    assert result['ok'] and result['added'] == 2 and result['skipped'] == 1
+    rows = sorted((x['symbol'], x['interval']) for x in result['markets'])
+    assert rows == [('BTCUSDT', '15m'), ('BTCUSDT', '1h'), ('BTCUSDT', '5m')]
+    assert sorted((x['symbol'], x['interval']) for x in factory().list_markets()['markets']) == rows
+
+
 def test_shared_settings_do_not_leak_webhook(factory, monkeypatch):
     manager = factory()
     manager.add(batch('ETHUSDT', ['1h']))
