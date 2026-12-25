@@ -26,20 +26,33 @@ def write(path, data):
     os.replace(tmp, path)
 
 
+_AI_MEMORY_FIELDS = (
+    'plan_cycle', 'plan_upper', 'plan_lower', 'plan_reason',
+    'cycle_streak', 'prev_was_range', 'prev_action', 'prev_reason',
+    'last_model', 'models_used',
+)
+
+
 def snapshot(engine):
     r = engine.runner
     end = engine.queue[0] if engine.queue else len(engine.m15)
     # 只保存已消费的主图，未处理的收盘线重启后从行情源重新取。
     frame = engine.m15.iloc[:end]
     indices = {id(step): n for n, step in enumerate(r.ep.steps)} if r.ep else {}
+    ai_data = {k: getattr(engine.ai, k) for k in ('around_time', 'last_cycle', 'usage')}
+    for k in _AI_MEMORY_FIELDS:
+        if hasattr(engine.ai, k):
+            ai_data[k] = getattr(engine.ai, k)
+    ep_data = asdict(r.ep) if r.ep else None
     return dict(version=1, market=[engine.source, engine.symbol, engine.interval],
                 frame=frame.to_dict('list'), cursor=int(frame.time.iloc[-1]),
                 order_window=engine._order_window,
                 intrabar_fill=getattr(engine, '_intrabar_fill', None),
+                reviewed_zones=sorted(r.reviewed_zones),
                 last_action=engine._last_action_time,
-                ai={k: getattr(engine.ai, k) for k in ('around_time', 'last_cycle', 'usage')},
+                ai=ai_data,
                 runner={k: getattr(r, k) for k in FIELDS}, costs=asdict(r.costs),
-                plan=asdict(r.plan), state=asdict(r.state), ep=asdict(r.ep) if r.ep else None,
+                plan=asdict(r.plan), state=asdict(r.state), ep=ep_data,
                 reviews=[[offset, indices[id(step)], asdict(before), asdict(after)]
                          for offset, step, before, after in r._reviews])
 
@@ -79,6 +92,7 @@ def restore(engine, path, fresh):
     r = engine.runner
     for k in FIELDS:
         setattr(r, k, data['runner'][k])
+    r.reviewed_zones = set(data.get('reviewed_zones', ()))  # 兼容旧存档
     r.state, r.plan = _state(data['state']), ZonePlan(**data['plan'])
     r.costs = ExecutionCosts(**data['costs'])
     r.ep = Episode(**data['ep']) if data['ep'] else None
@@ -88,6 +102,9 @@ def restore(engine, path, fresh):
                   for offset, n, before, after in data['reviews']]
     for k in ('around_time', 'last_cycle', 'usage'):
         setattr(engine.ai, k, data['ai'][k])
+    for k in _AI_MEMORY_FIELDS:
+        if k in data['ai']:
+            setattr(engine.ai, k, data['ai'][k])
     if r.ep:
         engine.ai.last_trace = next((s['extra']['trace'] for s in reversed(r.ep.steps)
                                      if (s.get('extra') or {}).get('trace')), None)

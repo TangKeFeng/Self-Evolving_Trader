@@ -98,7 +98,8 @@ class EntryBarTests(unittest.TestCase):
         self.assert_exit(runner, -1, 105, "止损")
 
     def test_intrabar_stop_trigger_side_target_precedes_opposite_close(self):
-        runner = self.run_fill((98, 106, 94, 94))
+        with patch.object(E.C, "TP1_BREAKEVEN", False):
+            runner = self.run_fill((98, 106, 94, 94))
         self.assert_exit(runner, 0, 95, "止损", half_closed=True)
 
     def test_intrabar_stop_trigger_side_proves_equal_targets(self):
@@ -130,7 +131,8 @@ class EntryBarTests(unittest.TestCase):
         self.assert_exit(runner, -1, 95, "止损")
 
     def test_ticks_prove_postfill_stop_after_tp1_before_tp2(self):
-        runner = self.run_fill((98, 107, 94, 107), ticks=[98, 100, 105, 94, 107], use_ticks=True)
+        with patch.object(E.C, "TP1_BREAKEVEN", False):
+            runner = self.run_fill((98, 107, 94, 107), ticks=[98, 100, 105, 94, 107], use_ticks=True)
         self.assert_exit(runner, 0, 95, "止损", half_closed=True)
 
     def test_ticks_without_trigger_or_missing_cannot_order_ambiguous_stop(self):

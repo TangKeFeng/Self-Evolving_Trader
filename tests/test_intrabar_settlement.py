@@ -72,6 +72,52 @@ def _open_position(e, rows, decide):
     assert e.runner.state.position is not None and not e.runner.done
 
 
+def test_position_reviews_only_new_zone_contacts_across_restart(env, monkeypatch):
+    monkeypatch.setattr(C, 'SKIP_IN_POSITION_AI', False)
+    e, boot, rows, _, decide = env
+    _open_position(e, rows, decide)
+    decide.reset_mock()
+
+    def close(high, low, calls):
+        _close_bar(e, rows, 100, high, low, 100)
+        e._worker_step()
+        assert decide.call_count == calls
+
+    for _ in range(6):
+        close(102, 98, 0)  # 不能按固定间隔调用
+    assert e.state()['last_decision']['action'] == 'filled'
+    assert e.runner.step == 7
+    close(103.5, 99, 1)  # 影线刚好触及阻力带下沿
+    e = boot()
+    close(104, 99, 1)    # 重启后不在同一带重复分析
+    close(104, 96, 2)    # 仍碰阻力，同时新碰支撑，只调用一次
+    close(104, 96, 2)
+    close(102, 96, 2)    # 离开阻力但仍碰支撑
+    close(104, 96, 3)
+    close(102, 98, 3)
+    close(102, 96.5, 4)  # 支撑带上沿
+    close(104, 94, 4)    # 新碰阻力但触发止损，优先结算
+    assert e.runner.done and e.runner.ep.outcome == '止损'
+
+
+def test_local_monitoring_still_settles_targets_and_timeout(env, monkeypatch):
+    monkeypatch.setattr(C, 'TP1_BREAKEVEN', False)
+    e, _, rows, _, decide = env
+    _open_position(e, rows, decide)
+    decide.reset_mock()
+    e.runner.upper_band = (115, 118)  # TP1 位于两带之间
+    monkeypatch.setattr(C, 'MAX_BARS', e.runner.step + 2)
+    _close_bar(e, rows, 100, 106, 99, 105)
+    e._worker_step()
+    assert e.runner.state.position.half_closed
+    assert e.state()['last_decision']['action'] == 'tp1_partial'
+    _close_bar(e, rows, 105, 106, 100, 102)
+    e._worker_step()
+    assert e.runner.done and e.runner.ep.outcome == '超时平仓'
+    assert e.runner.ep.result_R == pytest.approx(.7)
+    decide.assert_not_called()
+
+
 def test_intrabar_sl_settles_before_bar_close_and_finalizes(env):
     e, boot, rows, state, decide = env
     sent = []
@@ -105,7 +151,8 @@ def test_intrabar_sl_settles_before_bar_close_and_finalizes(env):
         assert any(c['meta']['episode'] == eid for c in saved)
 
 
-def test_intrabar_tp1_half_close_then_bar_close_no_duplicate_then_tp2(env):
+def test_intrabar_tp1_half_close_then_bar_close_no_duplicate_then_tp2(env, monkeypatch):
+    monkeypatch.setattr(C, 'SKIP_IN_POSITION_AI', False)
     e, boot, rows, state, decide = env
     sent = []
     with patch.object(live, '_send_feishu_text', side_effect=lambda u, t: (sent.append(t), {'ok': True})[1]), \
@@ -168,7 +215,8 @@ def test_intrabar_tp1_half_close_then_bar_close_no_duplicate_then_tp2(env):
         assert hist_tp1[0]['t'] == fm_t and hist_tp1[0]['exit'] == pytest.approx(105.0)
 
 
-def test_intrabar_tp1_then_sl_same_forming_bar_preserves_order(env):
+def test_intrabar_tp1_then_sl_same_forming_bar_preserves_order(env, monkeypatch):
+    monkeypatch.setattr(C, 'TP1_BREAKEVEN', False)
     e, boot, rows, state, decide = env
     sent = []
     with patch.object(live, '_send_feishu_text', side_effect=lambda u, t: (sent.append(t), {'ok': True})[1]), \
@@ -196,16 +244,20 @@ def test_intrabar_tp1_then_sl_same_forming_bar_preserves_order(env):
         assert '【模拟平仓提醒】' in sent[1]
 
 
-def test_intrabar_reverse_exit_settles_immediately(env):
+def test_intrabar_reverse_exit_settles_immediately(env, monkeypatch):
+    monkeypatch.setattr(C, 'ALLOW_REVERSE_EXIT', True)
     e, boot, rows, state, decide = env
     sent = []
     with patch.object(live, '_send_feishu_text', side_effect=lambda u, t: (sent.append(t), {'ok': True})[1]), \
          patch.object(live.threading, 'Thread', SyncThread):
         e.feishu_webhook_url = 'https://open.feishu.cn/open-apis/bot/v2/hook/test-intrabar'
         _open_position(e, rows, decide)
-        # 下一根收盘 AI 挂反向突破平仓单 @ 98
+        # 先在区间之间等待，触及阻力带才挂反向突破平仓单 @ 98
         decide.return_value = BarDecision('place_stop', 'sell', 98.0, 0.0, 0.0, 0.0, reason='跌破结构离场')
         _close_bar(e, rows, 100.8, 102.0, 99.5, 100.0)
+        e._worker_step()
+        assert e.runner.state.pending is None
+        _close_bar(e, rows, 100.0, 104.0, 99.5, 100.0)
         e._worker_step()
         assert e.runner.state.pending is not None and e.runner.state.pending.entry == 98.0
         sent.clear()

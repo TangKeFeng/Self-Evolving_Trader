@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# 同时监控多个市场：仅在这里改为 True 后重启服务。每路都可能产生模型费用。
+# 默认开放多品种、多周期监控；只启动已配置的市场，每路都可能产生模型费用。
 MULTI_MARKET_ENABLED = True
 
 # 数据路径
@@ -24,7 +24,7 @@ EPISODES_CSV = ROOT / "episodes.csv"
 CYCLES = ["极速上涨", "极速下跌", "上涨通道", "下跌通道", "震荡区间"]
 
 # ---- 周期配置 ----
-# 当前周期(主图,逐根决策) 与 大周期(定方向) 的秒数。
+# 当前周期(主图) 与 大周期(定方向) 的秒数。
 # 回测默认 M15 + H1，保持历史行为不变；实盘按所选周期覆盖。
 BASE_TF_SEC = 900       # 当前周期每根秒数（M15=900）
 HIGH_TF_SEC = 3600      # 大周期每根秒数（H1=3600）
@@ -86,14 +86,21 @@ REZONE_LEAVE_ATR = 2.0          # 收盘离开当前区间这么多 ATR（且无
 MAX_REZONE = 3                  # 一局最多换几次区间，超过则结束（未成交）
 
 # 跳过（AI 判铁丝网/没机会，主动快进 N 根再重判）
-SKIP_MIN = 5                    # AI 给的跳过根数下限（夹住）
-SKIP_MAX = 50                   # 上限
+SKIP_MIN = 1                    # AI 给的跳过根数下限（夹住）
+SKIP_MAX = 5                    # 上限（单次跳过铁丝网最多 5 根 K 线）
 MAX_SKIP = 5                    # 一局最多跳几次，超过则作废
 
-# 经验卡
-CARDS_PER_SIDE = 30            # 发卡：盈利最多30 + 亏损最多30（不随机抽，发现有的）
+# 经验卡（2.0：三层周期隔离 + PA结构相似度 + 时效衰减 + 精编瘦身）
+CARDS_PER_SIDE = 6             # 发卡：盈利最多6 + 亏损最多6（精编高纯度案例，降本且防上下文稀释）
 CARD_WIN_R = 0.0                # R > 这个值 = 赢卡
 CARD_LOSS_R = 0.0              # R < 这个值 = 亏卡（R==0 不发）
+CARD_MIN_ABS_DELTA_R = 0.15     # 开单发卡时过滤 |delta_R| < 0.15R 的微弱噪音水卡
+CARD_RECENCY_HALF_LIFE_DAYS = 30.0  # 时效新鲜度半衰期（天）；<=0 关闭衰减
+CARD_RENDER_RAW_BARS = 8        # 喂给 AI 时每张卡展示的最近原始 K 线根数（完整20根照旧存盘）
+CARD_RENDER_REASON_CHARS = 240  # 喂给 AI 时理由精编长度（完整理由照旧存盘）
+CARD_STRICT_INTERVAL = True     # K 线时间周期硬隔离（如 5m 卡绝不混发给 15m/1h）
+CARD_ALLOW_SIBLING_CYCLE = True # 本形态周期不足时允许从同向近亲周期补齐（趋势与震荡绝不混发）
+CARD_ALLOW_CROSS_SYMBOL_FALLBACK = True  # 同周期同品种不足时允许同周期跨品种按 PA 结构补齐
 COMPRESS_TRIGGER = 45          # 某周期盈利卡或亏损卡攒到这个数 -> 压缩一次
 COMPRESS_KEEP = 30            # 压缩后每侧留几张（让 AI 选）
 OVERLAP_EXCLUDE_DAYS = 0        # 0 = 关闭时间窗口排除；>0 时排除与当前局前后各 N 天重叠的卡
@@ -116,3 +123,92 @@ SLIPPAGE_BPS = 0.0     # 每边平均执行损耗（所有成交统一估计）
 COMMISSION_BPS = 0.0   # 单边成交额费率
 # 同一根 K 线里同时碰到止损和止盈时，用 tick 判断谁先到
 USE_TICK_FOR_SAME_BAR = True
+
+# ---- 稳健高卡玛版风控、出场与防左右脑互搏硬拦截配置 ----
+# 持仓管理开关（基于 9,700+ 笔历史回测与实盘反事实研究：默认关闭持仓期 AI 干预）
+ALLOW_REVERSE_EXIT = False      # 默认关闭持仓期 AI 反向平仓挂单
+ALLOW_MODIFY = False            # 默认关闭持仓期 AI modify 改单
+SKIP_IN_POSITION_AI = True      # 默认开启：当反向平仓与改单均关闭且无挂单时，持仓期完全本地监控不调模型（省费且防打断决定阶段缓存）
+
+# KV-Cache 提示词前缀缓存优化配置（上游缓存未命中单价约为命中的 50 倍）
+PROMPT_CACHE_ENABLED = True     # 启用追加式锚定 K 线窗口与慢变置前提示词布局
+CARD_CACHE_BARS = 16            # 默认同一形态周期与模式下粘滞复用经验卡的 K 线根数（0=每根重选；周期/模式/卡库变动立即刷新）
+CARD_CACHE_BARS_BY_TF = {
+    "1m": 24, "5m": 24, "15m": 16, "30m": 12, "1h": 8, "4h": 4,
+}
+PROMPT_CACHE_WINDOW_GROWTH = 16 # 默认锚定 K 线窗口最多向后追加多少根后同步重置锚点（与 CARD_CACHE_BARS 按周期对齐）
+PROMPT_CACHE_WINDOW_GROWTH_BY_TF = {
+    "1m": 24, "5m": 24, "15m": 16, "30m": 12, "1h": 8, "4h": 4,
+}
+PROMPT_RECENT_BARS_RECAP = 3    # 追加式窗口模式下，在提示词最底部附带最近 N 根 K 线速览（0=最新），保证信号棒注意力
+
+# 止损/止盈与保本管理（稳健高卡玛版）
+SL_ATR_ENFORCE = True           # 启用 ATR 止损上下限校验，取消旧版 RR_MAX=1.5 拉宽结构止损
+MIN_SL_ATR = 2.5                # 默认止损下限（ATR 倍数）
+MIN_SL_ATR_BY_TF = {
+    "1m": 3.0, "5m": 3.0, "15m": 2.5, "30m": 2.5, "1h": 2.5, "4h": 2.5,
+}
+MAX_SL_ATR = 10.0               # 止损上限（ATR 倍数，防离谱误填并兼容低波压缩后的结构摆动止损）
+TP1_RR_MIN = 1.0                # TP1 盈亏比硬底线（低于则外推，绝不拉窄止损）
+TP1_DEFAULT_RR = 1.5            # TP1 默认目标盈亏比（稳健高卡玛版核心锚点）
+TP2_DEFAULT_RR = 3.0            # 趋势周期 TP2 推荐盈亏比
+TP2_RANGE_RR = 2.5              # 震荡区间 TP2 推荐盈亏比
+TP1_CLOSE_RATIO = 0.5           # TP1 触发时平仓比例（默认 0.5 平半仓，可设 0.35~0.50）
+TP1_BREAKEVEN = True            # TP1 触发后剩余仓位止损自动移至入场价保本
+
+# 挂单保鲜：超期未成交自动撤单（避免陈旧挂单在结构破坏后被动成交）
+MAX_PENDING_BARS = 6            # 默认挂单最大存活 K 线数（0 = 关闭）
+MAX_PENDING_BARS_BY_TF = {
+    "1m": 10, "5m": 8, "15m": 6, "30m": 6, "1h": 2, "4h": 2,
+}
+
+# 入场硬拦截与防左右脑互搏配置
+HARD_ENTRY_GUARDRAILS = True    # 硬拦截总开关（违规开仓直接转 hold 并写明原因）
+GUARD_REQUIRE_HTF_EMA = True    # 强制顺大周期已收盘 EMA20 方向（逆大周期硬拦截）
+GUARD_MAX_EMA_CROSS_20 = 4      # 近 20 根收盘穿越 EMA20 次数上限（超过判铁丝网禁开单）
+GUARD_MAX_OVERLAP_5 = 0.65      # 近 5 根相邻 K 线重叠度上限（参考/铁丝网识别）
+GUARD_MIN_LTF_EMA_DIST_ATR = -0.5  # 顺向偏离当前周期 EMA20 下限（防逆均线深跌接飞刀）
+GUARD_MIN_POS_20BAR = 0.20      # 近 20 根区间顺向位置下限（防极端接飞刀）
+GUARD_MAX_POS_20BAR = 0.95      # 近 20 根区间顺向位置上限（防极端追高/追低）
+GUARD_MAX_SIG_BAR_ATR = 2.2     # 信号棒总振幅上限（防高潮长棒追单）
+GUARD_MAX_VOL_EXPAND = 1.80     # 短期波动扩张比 atr5/atr20 上限（在 Core 455 笔边际校验下 1.80 优于 1.65 达 +7.1R）
+GUARD_BLOCK_RANGE_STOP = True   # 严禁在震荡区间下 place_stop 突破单
+GUARD_CYCLE_CONFIRM_BARS = 2    # 从震荡区间切入趋势周期须连续确认的棒数（防相邻棒左右脑互搏）
+GUARD_MAX_EST_COST_R = 0.15     # 启用成本模型时，单笔预估双边成本占 1R 上限
+PLAN_FALLBACK_SKIP = True       # 开局 plan 两次解析失败时返回 skip 跳过，不交易盲兜底区间
+
+_TF_ALIASES = {
+    "M1": "1m", "M5": "5m", "M15": "15m", "M30": "30m",
+    "H1": "1h", "H2": "2h", "H4": "4h", "D1": "1d",
+}
+
+
+def _norm_tf(tf_label: str | None = None) -> str:
+    raw = (tf_label or BASE_TF_LABEL or "15m").strip()
+    return _TF_ALIASES.get(raw.upper(), raw.lower())
+
+
+def min_sl_atr_for(tf_label: str | None = None) -> float:
+    tf = _norm_tf(tf_label)
+    return float(MIN_SL_ATR_BY_TF.get(tf, MIN_SL_ATR))
+
+
+def max_pending_bars_for(tf_label: str | None = None) -> int:
+    if MAX_PENDING_BARS <= 0:
+        return 0
+    tf = _norm_tf(tf_label)
+    return int(MAX_PENDING_BARS_BY_TF.get(tf, MAX_PENDING_BARS))
+
+
+def card_cache_bars_for(tf_label: str | None = None) -> int:
+    if CARD_CACHE_BARS <= 0:
+        return 0
+    tf = _norm_tf(tf_label)
+    return int(CARD_CACHE_BARS_BY_TF.get(tf, CARD_CACHE_BARS))
+
+
+def prompt_cache_window_growth_for(tf_label: str | None = None) -> int:
+    if PROMPT_CACHE_WINDOW_GROWTH <= 0:
+        return 0
+    tf = _norm_tf(tf_label)
+    return int(PROMPT_CACHE_WINDOW_GROWTH_BY_TF.get(tf, PROMPT_CACHE_WINDOW_GROWTH))

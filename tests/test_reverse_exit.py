@@ -43,6 +43,11 @@ def sell_stop():
 
 
 class ReverseExitTests(unittest.TestCase):
+    def setUp(self):
+        self._p = patch.object(E.C, 'ALLOW_REVERSE_EXIT', True)
+        self._p.start()
+        self.addCleanup(self._p.stop)
+
     def test_long_position_reverse_stop_sell_closes_without_reversing(self):
         # 多单 100 入场 / SL 95，持仓时下突破空单 98 -> 跌破 98 时直接在 98 反向平仓，不开空单
         runner = replay(
@@ -196,8 +201,9 @@ class ReverseExitTests(unittest.TestCase):
             [buy_stop(), E.BarDecision('place_stop', 'sell', 98, 101, 93, 90), E.BarDecision('cancel')],
             [
                 (99, 101, 98.5, 100),
-                (100, 101, 99, 99.5),
-                (99.5, 100.5, 99, 100),
+                (100, 101, 99, 99),
+                (99, 99.1, 98.5, 99),  # 离开阻力带，未碰反向平仓价 98
+                (99, 100.5, 99, 100),  # 再碰阻力带时撤单
                 (100, 100.5, 97, 98.5),
             ],
         )

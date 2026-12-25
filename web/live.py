@@ -128,9 +128,10 @@ def _format_feishu_exit(symbol: str, interval: str, position, outcome: str,
                         exit_px: float | None, net_R: float | None, *, half_exit: bool = False) -> str:
     side = "多单" if position.side == "buy" else "空单"
     if half_exit:
+        sl_note = f"{position.sl}（已移保本）" if (C.TP1_BREAKEVEN and position.sl == position.entry) else f"{position.sl}"
         return (f"【模拟半仓止盈提醒】{symbol} · {interval} · {side}\n"
                 f"TP1 平半仓：{position.tp1} | 入场：{position.entry}\n"
-                f"剩余半仓：止损 {position.sl} | TP2 {position.tp2}")
+                f"剩余半仓：止损 {sl_note} | TP2 {position.tp2}")
     r_text = f"{net_R:+.2f}R" if net_R is not None else "—"
     half_note = "（含 TP1 已平半仓）" if position.half_closed else ""
     px_text = f"{exit_px}" if exit_px is not None else "—"
@@ -417,7 +418,7 @@ class LiveEngine:
             self.stream_cur = {"id": self.stream_seq, "reasoning": "", "content": "",
                                "t": int(time.time()), "phase": phase, "done": False}
             self.ai_busy = True
-            self.ai_task = {"plan": "开局判周期", "manual": "手动模拟决策"}.get(phase, "逐根决策")
+            self.ai_task = {"plan": "开局判周期", "manual": "手动模拟决策"}.get(phase, "收盘决策")
             self.stream_cond.notify_all()
 
     def _make_sink(self, phase: str, try_idx: int = 0):
@@ -450,7 +451,7 @@ class LiveEngine:
         self.stream_cur = {"id": self.stream_seq, "reasoning": "", "content": "",
                            "t": int(time.time()), "phase": phase, "done": False}
         self.ai_busy = True
-        self.ai_task = {"plan": "开局判周期", "manual": "手动模拟决策"}.get(phase, "逐根决策")
+        self.ai_task = {"plan": "开局判周期", "manual": "手动模拟决策"}.get(phase, "收盘决策")
         self.stream_cond.notify_all()
 
     def _flush_stream(self):
@@ -723,7 +724,9 @@ class LiveEngine:
             self._decision_requested = False
             self._decide_latest_close(df)
             return 0
-        self._set_busy(True, self._task_name())
+        # 持仓时通常只做本地撮合，真正调用 AI 时由 _open_stream 标记忙碌。
+        if self.runner.state.position is None:
+            self._set_busy(True, self._task_name())
         previous_order = (dataclasses.replace(self.runner.state.pending)
                           if self.runner.state.pending is not None else None)
         previous_position = (dataclasses.replace(self.runner.state.position)
@@ -746,7 +749,8 @@ class LiveEngine:
             if getattr(self, '_intrabar_fill', None) is not None and self._intrabar_fill['time'] <= bar_t:
                 self._intrabar_fill = None
             ep = self.runner.ep
-            if ep and ep.steps and ep.steps[-1].get('bar_index') == j and 'decision' in ep.steps[-1]:
+            if (ep and ep.steps and ep.steps[-1].get('bar_index') == j and 'decision' in ep.steps[-1]
+                    and not (ep.steps[-1].get('extra') or {}).get('local_only')):
                 self._last_action_time = int(df['time'].iloc[j])
             if self.queue and self.queue[0] == j:
                 self.queue.popleft()
@@ -803,6 +807,10 @@ class LiveEngine:
             return None
         pos = r.state.position
         if pos.side != previous_position.side or pos.entry != previous_position.entry:
+            return None
+        # TP1 触发自动移保本已在【模拟半仓止盈提醒】中展示，不再重复推送“修改止盈止损”。
+        if (pos.half_closed and not previous_position.half_closed
+                and previous_position.tp1 == pos.tp1 and previous_position.tp2 == pos.tp2):
             return None
         if not any(getattr(previous_position, f) != getattr(pos, f) for f in ("sl", "tp1", "tp2")):
             return None
@@ -1001,7 +1009,7 @@ class LiveEngine:
     def _task_name(self) -> str:
         ph = self.runner.phase if self.runner else "planning"
         return {"skipping": "跳过计数", "waiting": "等价格碰区间",
-                "engaged": "逐根决策", "planning": "开局判周期"}.get(ph, ph)
+                "engaged": "收盘检查", "planning": "开局判周期"}.get(ph, ph)
 
     def _set_busy(self, busy: bool, task: str = ""):
         with self.lock:
@@ -1048,10 +1056,10 @@ class LiveEngine:
         self._order_window = None
         self._intrabar_fill = None
         provider = CARDS.make_provider()
-        def scoped_cards(cycle, around_time=None, market_context=None):
-            # 关闭订单流或外部行情缺失时也要按本路过滤带市场标签的卡片。
+        def scoped_cards(cycle, around_time=None, market_context=None, *, mode=None, pa_facts=None):
+            # 关闭订单流或外部行情缺失时也要按本路过滤带市场标签的卡片，并透传 PA 结构指纹。
             context = dict(market_context or {}, source=self.source, symbol=self.symbol, interval=self.interval)
-            return provider(cycle, around_time, context)
+            return provider(cycle, around_time, context, mode=mode, pa_facts=pa_facts)
 
         self.ai = AIDecider(card_provider=scoped_cards,
                             around_time=int(df["time"].iloc[last_idx]),
@@ -1312,9 +1320,18 @@ class LiveEngine:
             df = self.m15
         d = dataclasses.asdict(ep)
         d["symbol"] = self.symbol
-        d["meta"] = {"model": "ai", "calls": self.ai.usage["calls"] if self.ai else 0,
-                     "prompt_tokens": self.ai.usage["prompt"] if self.ai else 0,
-                     "completion_tokens": self.ai.usage["completion"] if self.ai else 0,
+        ai_usage = self.ai.usage if self.ai else {}
+        cache_hit = int(ai_usage.get("cache_hit", 0) or 0)
+        cache_miss = int(ai_usage.get("cache_miss", 0) or 0)
+        cache_total = cache_hit + cache_miss
+        d["meta"] = {"model": (getattr(self.ai, "last_model", "") if self.ai else "") or LLM.model_config().get("model") or "ai",
+                     "models_used": list(getattr(self.ai, "models_used", []) or []) if self.ai else [],
+                     "calls": int(ai_usage.get("calls", 0) or 0),
+                     "prompt_tokens": int(ai_usage.get("prompt", 0) or 0),
+                     "completion_tokens": int(ai_usage.get("completion", 0) or 0),
+                     "cache_hit_tokens": cache_hit,
+                     "cache_miss_tokens": cache_miss,
+                     "cache_hit_rate": round(cache_hit / cache_total, 4) if cache_total > 0 else None,
                      "source": f"{self.source}_live", "symbol": self.symbol, "interval": self.interval}
         try:
             d["meta"]["chart"] = _chart_data(df, ep)
@@ -1491,8 +1508,15 @@ class LiveEngine:
                 "ai": {"paused": self.paused, "busy": self.ai_busy, "task": self.ai_task,
                        "phase": r.phase if r else "planning",
                        "skip_left": r.skip_left if r else 0,
-                        "queue": len(self.queue),
-                        "recovering": sum(j <= self._offline_end for j in self.queue)},
+                       "queue": len(self.queue),
+                       "recovering": sum(j <= self._offline_end for j in self.queue),
+                       "cache_hit_tokens": int((self.ai.usage.get("cache_hit", 0) if self.ai else 0) or 0),
+                       "cache_miss_tokens": int((self.ai.usage.get("cache_miss", 0) if self.ai else 0) or 0),
+                       "cache_hit_rate": (
+                           round(self.ai.usage["cache_hit"] / (self.ai.usage["cache_hit"] + self.ai.usage["cache_miss"]), 4)
+                           if (self.ai and (self.ai.usage.get("cache_hit", 0) + self.ai.usage.get("cache_miss", 0)) > 0)
+                           else None
+                       )},
                 "episode": {"id": r.episode_id if r else None,
                             "restored": bool(r and r.episode_id == self._restored_id),
                             "start_t": r.ep.real_time_start if r and r.ep else None},
@@ -1601,17 +1625,20 @@ def _tp1_step(pos: dict, eid: str, fallback_t, *, offline: bool = False) -> dict
         return None
     realized = round(float(pos.get("realized_R") or 0.0), 3)
     sl = pos.get("sl")
+    entry = pos.get("entry")
     settled_at = pos.get("tp1_settled_at")
     r_txt = f"（已锁 +{realized:.2f}R）" if realized > 0 else ""
     sl_txt = f"{float(sl):g}" if sl else "原止损"
     tp2_txt = f"{float(tp2):g}" if tp2 else "—"
+    moved_be = bool(C.TP1_BREAKEVEN and sl is not None and entry is not None and abs(float(sl) - float(entry)) <= 1e-9)
+    sl_desc = f"剩半仓止损已移至保本位 {sl_txt}" if moved_be else f"剩半仓保留原止损 {sl_txt}"
     return {
         "kind": "decision", "action": "tp1_partial", "side": pos.get("side"),
         "manual": False, "applied": True, "reverse_exit": False, "offline": offline,
         "intrabar": bool(settled_at), "settled_at": settled_at,
         "entry": None, "sl": sl, "tp1": tp1, "tp2": tp2, "realized_R": realized,
         "cycle": None,
-        "reason": f"触及 TP1 {float(tp1):g} 自动平半仓{r_txt}，剩半仓保留原止损 {sl_txt} 持有至 TP2 {tp2_txt}。",
+        "reason": f"触及 TP1 {float(tp1):g} 自动平半仓{r_txt}，{sl_desc}持有至 TP2 {tp2_txt}。",
         "t": t, "ep": eid, "filled_at": None, "exit": tp1, "outcome": "TP1平半仓",
     }
 
@@ -1639,7 +1666,8 @@ def _compact_steps(raw_steps: list, eid: str, *, active_pos=None) -> list[dict]:
                     out.append(tp1_item)
                     continue
                 out.append(tp1_item)
-        out.append(comp)
+        if not ex.get('local_only'):
+            out.append(comp)
     if not tp1_emitted and active_pos is not None and getattr(active_pos, "half_closed", False):
         tp1_item = _tp1_step(dataclasses.asdict(active_pos), eid, getattr(active_pos, "tp1_t", None))
         if tp1_item is not None:

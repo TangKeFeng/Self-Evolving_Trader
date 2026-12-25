@@ -63,7 +63,8 @@ class FeishuNotificationTests(unittest.TestCase):
             E.BarDecision("place_stop", "buy", 100.5, 95.5, 105.5, 112.0, reason="上移挂单"),
             # bar 32: 挂单成交（成交当根不调 decide）
             # bar 33: 持仓后修改止盈（延伸 TP1 与 TP2）
-            E.BarDecision("modify", "buy", tp1=107.0, tp2=116.0, reason="趋势强劲延伸止盈"),
+            E.BarDecision("modify", "buy", tp1=107.0, tp2=116.0, upper=105.5, lower=95.0,
+                          reason="趋势强劲延伸止盈"),  # 新阻力带从 104 开始，下一根首次触及
             # bar 34: 无效修改（试图拉近 TP2，被规则拦截 → 不应发飞书）
             E.BarDecision("modify", "buy", tp2=110.0, reason="无效收缩"),
         ])
@@ -81,7 +82,8 @@ class FeishuNotificationTests(unittest.TestCase):
         eng.runner = E.EpisodeRunner(decider, "ep_feishu_test", use_ticks=False)
         eng.runner.begin(df, 29)
 
-        with patch.object(live, "_send_feishu_text", side_effect=lambda u, t: (sent.append((u, t)), {"ok": True})[1]), \
+        with patch.object(E.C, "ALLOW_MODIFY", True), \
+             patch.object(live, "_send_feishu_text", side_effect=lambda u, t: (sent.append((u, t)), {"ok": True})[1]), \
              patch.object(live.threading, "Thread", SyncThread):
             # bar 30: 首次挂单
             self._run_bar_and_notify(eng, df, 30, sent)
@@ -114,6 +116,7 @@ class FeishuNotificationTests(unittest.TestCase):
 
             # bar 34: 无效修改不推送
             self._run_bar_and_notify(eng, df, 34, sent)
+            self.assertEqual(decider.i, 4)
             self.assertEqual(len(sent), 4)
 
             # bar 35: TP1 半仓止盈
@@ -143,7 +146,8 @@ class FeishuNotificationTests(unittest.TestCase):
         eng.runner = E.EpisodeRunner(decider, "ep_same_bar", use_ticks=False)
         eng.runner.begin(df, 29)
 
-        with patch.object(live, "_send_feishu_text", side_effect=lambda u, t: (sent.append((u, t)), {"ok": True})[1]), \
+        with patch.object(E.C, "ALLOW_MODIFY", True), \
+             patch.object(live, "_send_feishu_text", side_effect=lambda u, t: (sent.append((u, t)), {"ok": True})[1]), \
              patch.object(live.threading, "Thread", SyncThread):
             self._run_bar_and_notify(eng, df, 30, sent)
             self.assertEqual(len(sent), 1)

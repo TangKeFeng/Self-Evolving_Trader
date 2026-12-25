@@ -39,7 +39,8 @@ def market(tmp_path, monkeypatch):
     return e, boot, append, rows
 
 
-def test_restart_pending_position_partial_exit_and_finalize(market):
+def test_restart_pending_position_partial_exit_and_finalize(market, monkeypatch):
+    monkeypatch.setattr(C, 'TP1_BREAKEVEN', False)
     e, boot, append, rows = market
     eid = e.runner.episode_id
     e = boot()

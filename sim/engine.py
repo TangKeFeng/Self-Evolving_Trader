@@ -63,6 +63,7 @@ class Order:
     sl: float
     tp1: float
     tp2: float
+    placed_bar: int | None = None  # 下单所在 K 线下标，用于挂单超时自动撤单
 
 @dataclass
 class Position:
@@ -121,19 +122,17 @@ class ExecutionCosts:
     def cost_R(self, pos: Position, exit_px: float, risk: float) -> float:
         if risk <= 0:
             return 0.0
-        avg_exit = (pos.tp1 + exit_px) / 2 if pos.half_closed else exit_px
+        ratio = C.TP1_CLOSE_RATIO
+        avg_exit = (ratio * pos.tp1 + (1.0 - ratio) * exit_px) if pos.half_closed else exit_px
         rate = (self.spread / 2 + self.slippage + self.commission) / 10000
         return (pos.entry + avg_exit) * rate / risk
 
 
-def _touches_zone(bar, upper_band, lower_band) -> bool:
-    """K 线是否进入上带或下带区间。"""
+def _touched_zones(bar, upper_band, lower_band) -> set[str]:
+    """主图 K 线触及的区间，包含影线和边界。"""
     lo, hi = bar["low"], bar["high"]
-    up_lo, up_hi = upper_band
-    dn_lo, dn_hi = lower_band
-    hit_up = lo <= up_hi and hi >= up_lo
-    hit_dn = lo <= dn_hi and hi >= dn_lo
-    return hit_up or hit_dn
+    return {side for side, (bottom, top) in (("upper", upper_band), ("lower", lower_band))
+            if lo <= top and hi >= bottom}
 
 
 def _entry_triggers_up(order: Order) -> bool:
@@ -240,6 +239,7 @@ def _exit_hit(pos: Position, bar, bar_time: int, *, use_ticks: bool = True,
             rev_target_px = rev_px
 
     # 未平半仓前：可能本根同时碰保护侧（止损/反向突破平仓）和目标侧（TP1/反向限价平仓）
+    just_hit_tp1 = False
     if not pos.half_closed:
         hit_sl = (lo <= sl_px) if buy else (hi >= sl_px)
         rev_before_tp1 = (
@@ -264,20 +264,31 @@ def _exit_hit(pos: Position, bar, bar_time: int, *, use_ticks: bool = True,
             first = _which_first(pos, bar_time, sl_px, pos.tp1) if use_ticks else "sl"
             if first == "sl":
                 return True, sl_px, sl_outcome
-            # tp1 先到：平半仓，继续看剩半仓
+            # tp1 先到：平部分仓位，继续看剩余仓位
             _do_half_tp1(pos, bar_time=bar_time, settled_at=settled_at)
+            just_hit_tp1 = True
         elif hit_sl:
             return True, sl_px, sl_outcome
         elif hit_tp1:
             _do_half_tp1(pos, bar_time=bar_time, settled_at=settled_at)
+            just_hit_tp1 = True
         else:
             return False, None, ""
 
-    # 已平半仓（或本根刚平）：剩半仓不移保本,用保护侧（原止损/反向突破平仓）扛到目标侧（tp2/反向限价平仓）
-    # (回测: "扛原止损到tp2" 平均R最高 0.193 vs 现状保本 0.156)
-    hit_sl = (lo <= sl_px) if buy else (hi >= sl_px)
+    # 若刚刚触发 TP1 且启用了保本（pos.sl 已移至 entry），更新保护价：
+    # 同根 K 线只有当收盘价确证回穿保本位（或单价模拟）才判同根触发保本，避免把 TP1 前的下影线误判为 TP1 后打保本。
+    if just_hit_tp1 and C.TP1_BREAKEVEN:
+        if sl_outcome == "止损" or (buy and pos.sl > sl_px) or (not buy and pos.sl < sl_px):
+            sl_px, sl_outcome = pos.sl, "止损"
+        if "close" in bar:
+            cl = float(bar["close"])
+            hit_sl = (cl <= sl_px) if buy else (cl >= sl_px)
+        else:
+            hit_sl = (lo <= sl_px) if buy else (hi >= sl_px)
+    else:
+        hit_sl = (lo <= sl_px) if buy else (hi >= sl_px)
     if pos.tp2 == pos.tp1:
-        # tp2 等于 tp1：剩半仓也在 tp1 出，本根若已到 tp1 直接全平
+        # tp2 等于 tp1：剩余仓位也在 tp1 出，本根若已到 tp1 直接全平
         return True, pos.tp2, "止盈"
 
     tp_px, tp_outcome = pos.tp2, "止盈"
@@ -287,7 +298,11 @@ def _exit_hit(pos: Position, bar, bar_time: int, *, use_ticks: bool = True,
 
     hit_tp = (hi >= tp_px) if buy else (lo <= tp_px)
     if hit_sl and hit_tp:
-        first = _which_first(pos, bar_time, sl_px, tp_px) if use_ticks else "sl"
+        if just_hit_tp1 and C.TP1_BREAKEVEN and "close" in bar:
+            # 本根同时到过 tp2 且收盘跌回保本位：若无 tick，保守按保本出局
+            first = _which_first(pos, bar_time, sl_px, tp_px) if use_ticks else "sl"
+        else:
+            first = _which_first(pos, bar_time, sl_px, tp_px) if use_ticks else "sl"
         if first == "sl":
             return True, sl_px, sl_outcome
         return True, tp_px, tp_outcome
@@ -300,16 +315,17 @@ def _exit_hit(pos: Position, bar, bar_time: int, *, use_ticks: bool = True,
 
 def _do_half_tp1(pos: Position, *, bar_time: int | None = None,
                  settled_at: int | None = None):
-    """tp1 平半仓：记 0.5 * rr1 的 R。剩半仓不移保本,仍用原始止损扛到 tp2。"""
+    """tp1 部分止盈：按 TP1_CLOSE_RATIO 落袋 R；若开启 TP1_BREAKEVEN，剩余仓位止损移至入场价保本。"""
     risk = pos.initial_risk or abs(pos.entry - pos.sl)
     rr1 = abs(pos.tp1 - pos.entry) / risk if risk > 0 else 0.0
-    pos.realized_R += 0.5 * rr1
+    pos.realized_R += C.TP1_CLOSE_RATIO * rr1
     pos.half_closed = True
     if bar_time is not None and pos.tp1_t is None:
         pos.tp1_t = int(bar_time)
     if settled_at is not None and pos.tp1_settled_at is None:
         pos.tp1_settled_at = int(settled_at)
-    # 止损保持不动（原始结构位止损）
+    if C.TP1_BREAKEVEN:
+        pos.sl = pos.entry
 
 
 def _which_first(pos: Position, bar_time: int, sl_price: float, tp_price: float) -> str:
@@ -386,6 +402,7 @@ class EpisodeRunner:
         self.atr: float | None = None
         self.upper_band = None
         self.lower_band = None
+        self.reviewed_zones: set[str] = set()  # 本路持仓连续触碰期间，已分析过的区间
 
     # ---------- 阶段 ----------
     @property
@@ -408,11 +425,12 @@ class EpisodeRunner:
     def _after_plan(self, df: pd.DataFrame, last_idx: int):
         nxt = last_idx + 1
         if self.plan.skip > 0 and self.skip_count < C.MAX_SKIP:
+            n_skip = max(C.SKIP_MIN, min(C.SKIP_MAX, int(self.plan.skip)))
             self.skip_count += 1
-            self.skip_left = int(self.plan.skip)
+            self.skip_left = n_skip
             t = int(df["time"].iloc[last_idx]) + C.BASE_TF_SEC
-            self.skip_events.append({"event": "skip", "from_bar": int(nxt), "n": int(self.plan.skip),
-                                     "to_bar": int(nxt + self.plan.skip), "reason": self.plan.reason,
+            self.skip_events.append({"event": "skip", "from_bar": int(nxt), "n": n_skip,
+                                     "to_bar": int(nxt + n_skip), "reason": self.plan.reason,
                                      "t": t})
             return
         if self.plan.skip > 0:      # 跳满 MAX_SKIP 次还在说跳 -> 作废
@@ -625,7 +643,7 @@ class EpisodeRunner:
         st = self.state
         plan = self.plan
         if not self.engaged:
-            if _touches_zone(bar, self.upper_band, self.lower_band):
+            if _touched_zones(bar, self.upper_band, self.lower_band):
                 self.engaged = True
             else:
                 # 还没碰到区间、价格已走远且无单无仓 -> 换区间
@@ -696,12 +714,39 @@ class EpisodeRunner:
                 fill["position"] = asdict(st.position)
             return
 
+        # 未成交挂单超期保鲜自动撤单（避免陈旧挂单在结构破坏后被动成交）
+        if st.position is None and st.pending is not None:
+            max_wait = C.max_pending_bars_for()
+            if max_wait > 0 and st.pending.placed_bar is not None and (j - st.pending.placed_bar) >= max_wait:
+                expired = st.pending
+                st.pending = None
+                self.ep.steps.append(_snap(
+                    j, bar, st,
+                    BarDecision("cancel", reason=f"[挂单超时自动撤单] 挂单已等待 {j - expired.placed_bar} 根(上限{max_wait}根)未成交，自动撤销。"),
+                    extra={"auto_expire": True, "applied": True, "expired_order": asdict(expired)},
+                ))
+
+        if st.position is not None:
+            # 撮合优先。若配置为持仓期跳过 AI 且反向平仓/改单均关闭，直接本地监控不调模型。
+            if (not passive and C.SKIP_IN_POSITION_AI and st.pending is None
+                    and not C.ALLOW_REVERSE_EXIT and not C.ALLOW_MODIFY):
+                self.ep.steps.append(_snap(j, bar, st, BarDecision('hold', reason='持仓自动监控（已关闭持仓期 AI 干预）'),
+                                           extra={'local_only': True}))
+                return
+            # 整根离开某一侧后才重新允许触发；离线补算也能解除标记。
+            touched = _touched_zones(bar, self.upper_band, self.lower_band)
+            self.reviewed_zones.intersection_update(touched)
+            if not passive and not (touched - self.reviewed_zones):
+                # 保留回放、半仓和超时结算所需的快照，不调用模型或复制上次的 trace。
+                self.ep.steps.append(_snap(j, bar, st, BarDecision('hold', reason='本地监控，未新触及支撑或阻力带'),
+                                           extra={'local_only': True}))
+                return
         if passive:
             # 停机时只执行已有指令，不用事后行情伪造当时的 AI 决策。
             self.ep.steps.append(_snap(j, bar, st, BarDecision('hold', reason='离线补算，仅执行原订单'),
                                        extra={'offline': True}))
             return
-        # 逐根决策（基于到当前根为止的上下文）
+        # 只在需要分析时构建上下文，保留中间所有 K 线。
         ctx = df.iloc[max(0, j - C.CONTEXT_BARS + 1):j + 1].reset_index(drop=True)
         dec = self.decider.decide(ctx, st)
         self.commit_decision(df, j, dec)
@@ -718,9 +763,13 @@ class EpisodeRunner:
             return False
         st = self.state
         before = deepcopy(st)
-        _apply_decision(dec, st)
-        # 每根用 AI 重判的支撑/阻力更新区间带（只更新显示参考，不动已有挂单/持仓）。
+        bar_atr = float(bar["atr"]) if ("atr" in bar and pd.notna(bar["atr"])) else float(self.atr or 0.0)
+        _apply_decision(dec, st, atr=bar_atr, bar_index=int(j))
+        # 更新显示和后续持仓分析的触发区间，不动已有挂单/持仓。
         self._update_zone(dec, bar)
+        if st.position is not None:
+            # 决策成功后才标记；若 AI 重画了区间，按新带判断本根已覆盖哪一侧。
+            self.reviewed_zones = _touched_zones(bar, self.upper_band, self.lower_band)
         trace = getattr(self.decider, "last_trace", None)
         reverse_exit = (
             before.position is not None
@@ -741,7 +790,7 @@ class EpisodeRunner:
         return True
 
     def _update_zone(self, dec: "BarDecision", bar):
-        """AI 每根给的 upper/lower 重判支撑阻力：更新 plan 和区间带（显示用）。
+        """用 AI 本次给的 upper/lower 重判支撑阻力：更新 plan 和区间带。
         两个价都要有效(>0)、上>下、且宽度 >= MIN_TP1_ATR*ATR 才更新；
         否则保持上一根（和开局 plan 的区间宽度下限一致，避免突然变得太窄）。
         不碰 st.pending/st.position。"""
@@ -802,18 +851,27 @@ def _rezone(df, decider, j, prev_atr):
     return new_plan, upper_band, lower_band, new_atr
 
 
-def _apply_decision(dec: BarDecision, state: EpisodeState):
+def _apply_decision(dec: BarDecision, state: EpisodeState, *,
+                    atr: float = 0.0, bar_index: int | None = None):
     from . import rules
     a = dec.action
     if a in ("place_stop", "place_limit") and state.position is None:
         try:
-            sl, tp1, tp2 = rules.enforce(dec.side, dec.entry, dec.sl, dec.tp1, dec.tp2)
-        except rules.RuleError:
+            sl, tp1, tp2 = rules.enforce(
+                dec.side, dec.entry, dec.sl, dec.tp1, dec.tp2,
+                atr=atr, cycle=dec.cycle,
+            )
+        except rules.RuleError as exc:
+            dec.reason = f"[规则拒单] {exc}。" + dec.reason
             return  # 非法下单 -> 当作不动
         dec.sl, dec.tp1, dec.tp2 = sl, tp1, tp2  # 回写，便于落盘记录修正后的值
         kind = "stop" if a == "place_stop" else "limit"
-        state.pending = Order(kind, dec.side, dec.entry, sl, tp1, tp2)
+        state.pending = Order(kind, dec.side, dec.entry, sl, tp1, tp2, placed_bar=bar_index)
     elif a in ("place_stop", "place_limit") and state.position is not None:
+        if not C.ALLOW_REVERSE_EXIT:
+            dec.sl = dec.tp1 = dec.tp2 = 0.0
+            dec.reason = "[规则拦截] 已默认关闭持仓期反向平仓挂单，持仓按原止盈止损自动执行。" + dec.reason
+            return
         p = state.position
         if dec.side not in ("buy", "sell") or dec.side == p.side:
             return  # 持仓同向不加仓 -> 当作不动
@@ -821,13 +879,17 @@ def _apply_decision(dec: BarDecision, state: EpisodeState):
             return
         kind = "stop" if a == "place_stop" else "limit"
         # 持仓期间收到反向单：转为平仓触发单，触发后直接平仓结束本局，不反手开新仓。
-        state.pending = Order(kind, dec.side, dec.entry, 0.0, 0.0, 0.0)
+        state.pending = Order(kind, dec.side, dec.entry, 0.0, 0.0, 0.0, placed_bar=bar_index)
         dec.sl = dec.tp1 = dec.tp2 = 0.0
         tag = f"反向{'突破' if kind == 'stop' else '限价'}单转为平仓触发 @ {dec.entry:g}（仅平仓，不反手开仓）。"
         dec.reason = tag + dec.reason
     elif a == "cancel":
         state.pending = None
     elif a == "modify":
+        if not C.ALLOW_MODIFY:
+            dec.entry = dec.sl = dec.tp1 = dec.tp2 = 0.0
+            dec.reason = "[规则拦截] 已默认关闭持仓期改单，持仓按原止盈止损自动执行。" + dec.reason
+            return
         # 不再调用开仓的盈亏比修正，否则延伸 TP1 会连带移动止损。
         p = state.position
         requested = {'tp1': dec.tp1, 'tp2': dec.tp2}
@@ -863,9 +925,9 @@ def _apply_decision(dec: BarDecision, state: EpisodeState):
 
 
 def _final_R(pos: Position, exit_px: float, risk: float, outcome: str) -> float:
-    """总 R。半仓口径：
-    - 未平半仓就止损/保本出场：全仓按 exit_px 算。
-    - 已平半仓（tp1 命中）：realized_R(0.5*rr1) + 剩半仓 0.5 * 剩仓 R。
+    """总 R。分批口径：
+    - 未触发 TP1 就止损/出场：全仓按 exit_px 算。
+    - 已触发 TP1：realized_R(TP1_CLOSE_RATIO*rr1) + 剩余仓位 (1 - TP1_CLOSE_RATIO) * 剩仓 R。
     """
     if risk <= 0:
         return 0.0
@@ -877,8 +939,8 @@ def _final_R(pos: Position, exit_px: float, risk: float, outcome: str) -> float:
 
     if not pos.half_closed:
         return leg_R(exit_px)
-    # 已平半仓：前半仓已记 realized_R；剩半仓按 exit_px
-    return pos.realized_R + 0.5 * leg_R(exit_px)
+    rem = 1.0 - C.TP1_CLOSE_RATIO
+    return pos.realized_R + rem * leg_R(exit_px)
 
 
 def _snap(j, bar, state, dec: BarDecision, extra=None):

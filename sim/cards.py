@@ -16,9 +16,18 @@ from pathlib import Path
 import pandas as pd
 from . import config as C, data as D, llm
 from .card_features import features, similarity
+from .market_facts import compute_market_facts
 from .prompt import delta_cvd_series, fmt_signed_vol, fmt_vol
 
 _cards_lock = threading.RLock()
+
+# 同向近亲趋势周期映射（仅允许同向趋势互相兜底补齐；趋势与震荡严格隔离绝不混发）
+_SIBLING_CYCLE = {
+    "极速上涨": "上涨通道",
+    "上涨通道": "极速上涨",
+    "极速下跌": "下跌通道",
+    "下跌通道": "极速下跌",
+}
 
 
 def _safe_cycle(cycle: str) -> str:
@@ -253,13 +262,24 @@ def extract_cards_from_episode(ep_dict: dict, df: pd.DataFrame) -> list[dict]:
         atr = float(df["atr"].iloc[j]) if "atr" in df.columns and pd.notna(df["atr"].iloc[j]) \
             else float(ep_dict.get("atr") or 0)
         zone, zone_txt = _zone_text(s, ep_dict, atr)
-        cards.append({
+        pa_facts = compute_market_facts(win, h1 if len(h1) else None)
+        entry_px = float(dec.get("entry") or 0)
+        sl_px = float(dec.get("sl") or 0)
+        tp1_px = float(dec.get("tp1") or 0)
+        risk_px = abs(entry_px - sl_px) if (entry_px and sl_px) else 0.0
+        sl_atr = round(risk_px / atr, 2) if (risk_px > 0 and atr > 0) else None
+        rr1 = round(abs(tp1_px - entry_px) / risk_px, 2) if (risk_px > 0 and tp1_px) else None
+        ep_meta = ep_dict.get("meta") or {}
+        card_obj = {
             "card_id": f"{ep_dict['episode_id']}_b{j}",
             "cycle": step_cycle,
             "fmt": 4,
             "reaction": deepcopy(extra.get('reaction')),
             "credit_R": credit,
             "market_context": deepcopy(dec.get('market_context') or {}),
+            "pa_facts": pa_facts,
+            "sl_atr": sl_atr,
+            "rr1": rr1,
             "flow_effect": dec.get('flow_effect') or '',
             "counterfactual": deepcopy(extra.get('counterfactual')),
             # 最近 raw_n 根原始数据 + 更早那几十根的"关键结构"（大小周期都一样）
@@ -279,7 +299,12 @@ def extract_cards_from_episode(ep_dict: dict, df: pd.DataFrame) -> list[dict]:
             "meta": {"episode": ep_dict["episode_id"], "bar_index": j,
                      "decision_time": m15_close, "end_time": end_time,
                      "real_time_start": ep_dict.get("real_time_start", 0)},
-        })
+        }
+        for mk in ("symbol", "interval", "source"):
+            val = ep_dict.get(mk) or ep_meta.get(mk)
+            if val:
+                card_obj[mk] = val
+        cards.append(card_obj)
     return cards
 
 
@@ -400,20 +425,50 @@ def _compress_side(cycle: str, side_cards: list[dict], side_name: str) -> list[d
     return kept
 
 
+def _pa_digest(card: dict) -> str:
+    """将卡片的客观 PA 结构指纹渲染为一行紧凑体检标签，帮助 AI 秒懂盈亏结构原因。"""
+    pa = card.get("pa_facts")
+    if not isinstance(pa, dict) or not pa.get("valid"):
+        return ""
+    side = (card.get("decision") or {}).get("side", "")
+    parts = []
+    if pa.get("htf_available"):
+        hdir = {"bull": "多头", "bear": "空头", "flat": "中性"}.get(pa.get("htf_dir", "flat"), "中性")
+        parts.append(f"大周期{hdir}({pa.get('htf_dist_atr', 0.0):+.1f}ATR)")
+    parts.append(f"20棒穿均线{pa.get('ema_cross_20', 0)}次")
+    if side == "sell":
+        dist = pa.get("ltf_ema_dist_atr_sell", 0.0)
+        pos20 = pa.get("pos_20_sell", 0.5)
+    else:
+        dist = pa.get("ltf_ema_dist_atr_buy", 0.0)
+        pos20 = pa.get("pos_20_buy", 0.5)
+    parts.append(f"顺向距EMA{dist:+.2f}ATR")
+    parts.append(f"20棒位{pos20:.2f}")
+    parts.append(f"信号棒{pa.get('sig_bar_range_atr', 0.0):.2f}ATR")
+    parts.append(f"波动比{pa.get('vol_expand_ratio', 1.0):.2f}")
+    if card.get("sl_atr") is not None:
+        parts.append(f"止损{card['sl_atr']:.1f}ATR")
+    if card.get("rr1") is not None:
+        parts.append(f"TP1={card['rr1']:.2f}R")
+    return "客观结构: " + " | ".join(parts)
+
+
 def _ask_ai_keep(side_cards: list[dict], keep_n: int, side_name: str) -> list[str] | None:
     """让 AI 选 keep_n 张最有代表性、最不雷同的。返回 card_id 列表，失败返回 None。
     用序号(1..N)让 AI 选,输出短、不易被截断,再映射回 card_id。"""
     lines = []
     for n, c in enumerate(side_cards, 1):
         d = c["decision"]
+        pa_line = _pa_digest(c)
         lines.append(
             f"#{n} {_credit_label(c)} 周期={c['cycle']}\n"
-            f"  理由: {c['reason'][:120]}\n"
-            f"  决策: {d['action']} {d['side']} 入场{d['entry']} 止损{d['sl']} tp1={d['tp1']} tp2={d['tp2']}"
+            + (f"  {pa_line}\n" if pa_line else "")
+            + f"  理由: {c['reason'][:120]}\n"
+            + f"  决策: {d['action']} {d['side']} 入场{d['entry']} 止损{d['sl']} tp1={d['tp1']} tp2={d['tp2']}"
         )
     system = (f"下面是同一市场周期的 {len(side_cards)} 个{side_name}交易例子(编号 1 到 {len(side_cards)})。"
               f"请选出 {keep_n} 个最有代表性、互相最不雷同的保留："
-              f"优先保留入场方式不同、理由不同、结果大小不同的；扔掉几乎重复的。\n"
+              f"优先保留含金量高(|ΔR|大)、入场方式与客观结构不同、理由不同的；扔掉微弱噪音与重复案例。\n"
               f'只输出 JSON: {{"keep": [选{keep_n}个编号数字], "reason": "为什么"}}')
     user = "\n\n".join(lines)
     try:
@@ -435,14 +490,22 @@ def _ask_ai_keep(side_cards: list[dict], keep_n: int, side_name: str) -> list[st
 
 
 def _fallback_keep(side_cards: list[dict], keep_n: int):
-    """AI 失败时的兜底：按 |R| 排序，留最极端的若干 + 中间均匀取。"""
-    s = sorted(side_cards, key=lambda c: (action_credit(c) is not None, abs(selection_score(c))), reverse=True)
+    """AI 失败时的兜底：按有反事实归因优先、含金量×时效新鲜度排序保留。"""
+    ref_t = max(((c.get("meta") or {}).get("end_time") or (c.get("meta") or {}).get("real_time_start") or 0
+                 for c in side_cards), default=0)
+    s = sorted(
+        side_cards,
+        key=lambda c: (
+            action_credit(c) is not None,
+            math.log1p(min(abs(selection_score(c) or 0.0), 10.0)) * _recency_weight(c, ref_t),
+        ),
+        reverse=True,
+    )
     if len(s) <= keep_n:
         return s, [], "fallback(全留)"
-    # 留 |R| 最大的若干，再从剩下里均匀取补足
     kept = s[:keep_n]
     dropped = s[keep_n:]
-    return kept, dropped, "fallback(按|R|)"
+    return kept, dropped, "fallback(按含金量×时效)"
 
 
 def _log_compress(cycle, side_name, how, kept, dropped):
@@ -454,7 +517,7 @@ def _log_compress(cycle, side_name, how, kept, dropped):
     _append(C.COMPRESS_LOG, [rec])
 
 
-# ---------- 发卡（不随机，发现有的）----------
+# ---------- 发卡（三层周期隔离 + 结构相似度 × 含金量 × 时效新鲜度）----------
 
 _DAY = 86400
 
@@ -466,30 +529,130 @@ def _overlaps(card: dict, around_time: int | None) -> bool:
     return abs(ct - around_time) <= C.OVERLAP_EXCLUDE_DAYS * _DAY
 
 
-def pick_cards(cycle: str, around_time: int | None = None, market_context: dict | None = None) -> list[dict]:
-    """只用已结束的训练局。相似度不看结果；缺失字段不加分，旧卡可兜底。"""
+def _recency_weight(card: dict, ref_time: int | None) -> float:
+    """指数时间衰减权重（半衰期 CARD_RECENCY_HALF_LIFE_DAYS 天，下限 0.25）。"""
+    hl = getattr(C, "CARD_RECENCY_HALF_LIFE_DAYS", 30.0)
+    if not hl or hl <= 0 or not ref_time:
+        return 1.0
+    meta = card.get("meta") or {}
+    ct = meta.get("end_time") or meta.get("real_time_start") or 0
+    if not ct or ct >= ref_time:
+        return 1.0
+    age_days = max(0.0, (ref_time - ct) / _DAY)
+    return max(0.25, 0.5 ** (age_days / hl))
+
+
+def _card_tag(card: dict, key: str) -> str:
+    past = card.get("market_context") or {}
+    val = past.get(key) or card.get(key) or ""
+    return str(val).strip()
+
+
+def _is_dirty_for_decide(card: dict) -> bool:
+    """空仓开单发卡时的质量与硬规则去噪检查。"""
+    dec = card.get("decision") or {}
+    act = dec.get("action", "")
+    if act == "modify":
+        return True
+    # 持仓期反向平仓挂单（无止损/无 TP1）绝不作为空仓开单案例发给 AI
+    if act in ("place_stop", "place_limit") and (not dec.get("sl") or not dec.get("tp1")):
+        return True
+    if C.GUARD_BLOCK_RANGE_STOP and card.get("cycle") == "震荡区间" and act == "place_stop":
+        return True
+    credit = action_credit(card)
+    min_abs = getattr(C, "CARD_MIN_ABS_DELTA_R", 0.0)
+    if credit is not None and min_abs > 0 and abs(credit) < min_abs:
+        return True
+    if C.GUARD_REQUIRE_HTF_EMA and act in ("place_stop", "place_limit"):
+        pa = card.get("pa_facts")
+        side = dec.get("side", "")
+        if isinstance(pa, dict) and pa.get("htf_available"):
+            hdir = pa.get("htf_dir", "flat")
+            if (hdir == "bull" and side == "sell") or (hdir == "bear" and side == "buy"):
+                return True
+    return False
+
+
+def pick_cards(cycle: str, around_time: int | None = None, market_context: dict | None = None,
+               *, mode: str | None = None, pa_facts: dict | None = None) -> list[dict]:
+    """三层周期隔离发卡：
+    1) 形态周期：本周期优先；仅当本周期不足且启用 CARD_ALLOW_SIBLING_CYCLE 时，允许同向近亲趋势周期补齐（趋势与震荡绝不混发）；
+    2) K 线时间周期：严格隔离 interval（如 5m 绝不污染 15m/1h）；同品种优先，mode='decide' 且不足时允许同周期跨品种补齐；
+    3) 抽屉内排序：按 PA+环境相似度 × 含金量(|ΔR|) × 时效新鲜度 综合排序，根治“永远只发最早旧卡”问题。
+    """
     context = market_context or {}
-    query = features(context)
-    pool = []
+    query = features(context, pa_facts)
+    q_iv = str(context.get("interval") or "").strip()
+    q_sym = str(context.get("symbol") or "").strip()
+    q_src = str(context.get("source") or "").strip()
+
     with _cards_lock:
-        cards = load_cards(cycle)
-    for c in cards:
-        meta = c['meta']
-        start = meta.get('real_time_start', 0)
-        end = meta.get('end_time') or start
-        if not D.is_train(start) or not D.is_train(end) or _overlaps(c, around_time):
-            continue
-        if around_time is not None and end >= around_time:
-            continue
-        past = c.get('market_context') or {}
-        if any(context.get(k) and (past.get(k) or c.get(k)) not in (None, '', context[k])
-               for k in ('source', 'symbol', 'interval')):
-            continue
-        pool.append(c)
-    if query:
-        pool.sort(key=lambda c: similarity(query, features(c.get('market_context'))), reverse=True)
-    pool.sort(key=lambda c: action_credit(c) is not None, reverse=True)
-    wins, losses, _ = _split_win_loss(pool)
+        primary_raw = load_cards(cycle)
+        sibling_cycle = _SIBLING_CYCLE.get(cycle) if (mode == "decide" and C.CARD_ALLOW_SIBLING_CYCLE) else None
+        sibling_raw = load_cards(sibling_cycle) if sibling_cycle else []
+
+    candidates: list[tuple[bool, bool, dict]] = []  # (is_same_cycle, is_same_symbol, card)
+    seen_ids: set[str] = set()
+
+    def _collect(cards_list: list[dict], is_same_cycle: bool):
+        for c in cards_list:
+            cid = c.get("card_id")
+            if not is_same_cycle and cid and cid in seen_ids:
+                continue
+            meta = c.get("meta") or {}
+            start = meta.get("real_time_start", 0)
+            end = meta.get("end_time") or start
+            if not D.is_train(start) or not D.is_train(end) or _overlaps(c, around_time):
+                continue
+            if around_time is not None and end >= around_time:
+                continue
+            c_iv = _card_tag(c, "interval")
+            if C.CARD_STRICT_INTERVAL and q_iv and c_iv and c_iv != q_iv:
+                continue
+            c_sym = _card_tag(c, "symbol")
+            c_src = _card_tag(c, "source")
+            sym_mismatch = bool(q_sym and c_sym and c_sym != q_sym)
+            src_mismatch = bool(q_src and c_src and c_src != q_src)
+            if sym_mismatch or src_mismatch:
+                if not (mode == "decide" and C.CARD_ALLOW_CROSS_SYMBOL_FALLBACK):
+                    continue
+            if mode == "decide" and _is_dirty_for_decide(c):
+                continue
+            if is_same_cycle and cid:
+                seen_ids.add(cid)
+            is_same_sym = not (sym_mismatch or src_mismatch)
+            candidates.append((is_same_cycle, is_same_sym, c))
+
+    _collect(primary_raw, True)
+    if sibling_raw:
+        _collect(sibling_raw, False)
+
+    if not candidates:
+        return []
+
+    ref_time = around_time or max(
+        ((c.get("meta") or {}).get("end_time") or (c.get("meta") or {}).get("real_time_start") or 0
+         for _, _, c in candidates),
+        default=0,
+    )
+
+    def _rank_key(item: tuple[bool, bool, dict]):
+        is_same_cycle, is_same_sym, c = item
+        credit = action_credit(c)
+        has_credit = 1 if credit is not None else 0
+        raw_score = selection_score(c)
+        mag = math.log1p(min(abs(raw_score or 0.0), 10.0))
+        rec = _recency_weight(c, ref_time)
+        if query:
+            cand_feat = features(c.get("market_context"), c.get("pa_facts"))
+            sim = similarity(query, cand_feat) if cand_feat else 0.0
+            composite = 0.60 * sim + 0.25 * (mag / 2.4) + 0.15 * rec + 0.08 * has_credit
+            return (1 if is_same_cycle else 0, 1 if is_same_sym else 0, composite)
+        return (1 if is_same_cycle else 0, 1 if is_same_sym else 0, has_credit, mag * rec)
+
+    candidates.sort(key=_rank_key, reverse=True)
+    ordered_cards = [c for _, _, c in candidates]
+    wins, losses, _ = _split_win_loss(ordered_cards)
     return wins[:C.CARDS_PER_SIDE] + losses[:C.CARDS_PER_SIDE]
 
 
@@ -497,17 +660,41 @@ def _indent(s: str) -> str:
     return "\n".join("  " + x for x in s.splitlines())
 
 
-def pick_cards_text(cycle: str, around_time: int | None = None, market_context: dict | None = None) -> str:
-    chosen = pick_cards(cycle, around_time, market_context)
+def _trim_raw_bars(raw: str, max_bars: int) -> tuple[str, int]:
+    if not raw:
+        return "", 0
+    rows = raw.split(";")
+    if max_bars > 0 and len(rows) > max_bars:
+        rows = rows[-max_bars:]
+    return ";".join(rows), len(rows)
+
+
+def pick_cards_text(cycle: str, around_time: int | None = None, market_context: dict | None = None,
+                    *, mode: str | None = None, pa_facts: dict | None = None) -> str:
+    chosen = pick_cards(cycle, around_time, market_context, mode=mode, pa_facts=pa_facts)
     if not chosen:
         return ""
     base, high = C.BASE_TF_LABEL, C.HIGH_TF_LABEL
     raw_h = "开,高,低,收,ema20,量"
+    q_sym = str((market_context or {}).get("symbol") or "").strip()
+    compact = mode in ("decide", "manage")
+    max_raw = C.CARD_RENDER_RAW_BARS if compact else 0
+    max_reason = C.CARD_RENDER_REASON_CHARS if compact else 0
     lines = []
     for i, c in enumerate(chosen, 1):
         d = c["decision"]
         res = c["result"]
-        parts = [f"[例{i} {_credit_label(c)} 周期={c['cycle']}]"]
+        tags = []
+        if c.get("cycle") and c.get("cycle") != cycle:
+            tags.append("近亲周期参考")
+        c_sym = _card_tag(c, "symbol")
+        if q_sym and c_sym and c_sym != q_sym:
+            tags.append("跨品种同周期参考")
+        tag_str = (" " + "·".join(tags)) if tags else ""
+        parts = [f"[例{i} {_credit_label(c)} 周期={c['cycle']}{tag_str}]"]
+        pa_line = _pa_digest(c)
+        if pa_line:
+            parts.append(pa_line)
         env = features(c.get('market_context'))
         if env:
             parts.append('当时环境: ' + ' '.join(f'{k}={round(v, 4) if isinstance(v, float) else v}' for k, v in env.items()))
@@ -528,22 +715,24 @@ def pick_cards_text(cycle: str, around_time: int | None = None, market_context: 
                 f"{label}{reaction[key]:+.6g}" for label, key in [('高','next_high_change'), ('低','next_low_change'), ('收','next_close_change')]))
         if c.get("zone_text"):
             parts.append(f"当时支撑阻力: {c['zone_text']}")
-        if c.get("zone_reason"):
+        if c.get("zone_reason") and not compact:
             parts.append(f"支撑阻力理由: {c['zone_reason']}")
         for name, struct, raw in ((f"{high}大周期", c.get("h1_struct", ""), c.get("h1_bars", "")),
                                   (f"{base}", c.get("bars_struct", ""), c.get("bars", ""))):
             if struct:
                 parts.append(f"{name} 较早走势(只列关键结构):\n{_indent(struct)}")
             if raw:
-                rows = raw.split(";")
-                cols = len(rows[0].split(",")) if rows else 0
+                trimmed, n_rows = _trim_raw_bars(raw, max_raw)
+                first_row = trimmed.split(";")[0] if trimmed else ""
+                cols = len(first_row.split(",")) if first_row else 0
                 hdr = "开,高,低,收,ema20,量,净量,cvd" if cols >= 8 else raw_h
-                parts.append(f"{name} 最近{len(rows)}根({hdr}): {raw}")
-        parts.append(f"当时的想法: {c['reason']}")
+                parts.append(f"{name} 最近{n_rows}根({hdr}): {trimmed}")
+        reason_txt = c.get("reason", "")
+        if max_reason > 0 and len(reason_txt) > max_reason:
+            reason_txt = reason_txt[:max_reason] + "…"
+        parts.append(f"当时的想法: {reason_txt}")
         parts.append(f"当时决策: {d['action']} {d['side']} 入场{d['entry']} 止损{d['sl']} "
                      f"tp1={d['tp1']} tp2={d['tp2']}")
-        # "之后发生 + 浮盈浮亏" 是整局一个(三重障碍是局级标签)，同局多张卡会重复；
-        # 只在开仓卡(place_stop/place_limit)上显示，modify/cancel 卡不重复。
         if c.get("after") and d.get("action") in ("place_stop", "place_limit"):
             parts.append(f"之后发生: {c['after']}")
         total = f"{res['R']}R" if res['R'] is not None else '无成交收益'

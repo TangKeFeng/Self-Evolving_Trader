@@ -35,6 +35,13 @@ def place():
 
 
 class ExecutionReviewTests(unittest.TestCase):
+    def setUp(self):
+        # 这些用例专门验证开启 modify 与关闭 TP1 保本时的反事实结算口径
+        p1 = patch.object(E.C, 'ALLOW_MODIFY', True)
+        p2 = patch.object(E.C, 'TP1_BREAKEVEN', False)
+        p1.start(); p2.start()
+        self.addCleanup(p1.stop); self.addCleanup(p2.stop)
+
     def test_context_and_net_half_exit(self):
         ep = replay([place()], [(99, 106, 94, 94)], E.ExecutionCosts(2, 3, 4))
         self.assertEqual(ep.gross_R, 0)
